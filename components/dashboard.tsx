@@ -6,6 +6,7 @@ import { Avatar, pageNames } from "./shell";
 import { Badge, Button, Card, Input, Select } from "./ui/primitives";
 import { api, number, Pager, stamp, State, useData, type Bot, type Paged, type Server } from "./data";
 import { MessageCenter } from "./messages";
+import { MusicDashboard } from "./music";
 import type { Log, Operator } from "@/lib/db";
 
 const categoryNames: Record<string, string> = { auth: "Autenticação", admin: "Ações administrativas", publication: "Publicações", bot: "Operação do bot", activity: "Atividade voluntária", error: "Erros de integração" };
@@ -301,6 +302,7 @@ function SystemPage({ page, operator }: { page: string; operator: Operator }) {
 export function Dashboard({ page, operator }: { page: string; operator: Operator }) {
   if (!page) return <OverviewPage />;
   if (page === "servidores") return <ServersPage />;
+  if (page === "musica") return <><PageHeading page={page} description="Busque pelo nome ou cole o link: o Gael toca na call." /><MusicDashboard /></>;
   if (["logs", "autenticacao", "historico"].includes(page)) return <LogsPage page={page} />;
   if (["membros", "mensagens", "rankings"].includes(page)) return <GuildPage page={page} />;
   return <SystemPage page={page} operator={operator} />;

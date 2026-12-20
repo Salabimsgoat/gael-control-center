@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { botStatus, discordLogs, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
+import { musicControl, musicState } from "@/lib/music";
 import { endSession, finishLogin, session, startLogin } from "@/lib/auth";
 import { db, log, rate, transaction } from "@/lib/db";
 import { appUrl, guildConfig, oauthReady, operatorIds } from "@/lib/config";
@@ -70,6 +71,10 @@ async function dispatch(request: NextRequest, { params }: Context) {
     return json(records(query, guildIds));
   }
 
+  if (!post && target === "music") return json(await musicState());
+  if (post && target === "music") {
+    return json(await musicControl(actor.id, await readJson(request)));
+  }
   if (!post && target === "discord-logs") {
     return json(await discordLogs(actor, query.get("guild"), query.get("before")));
   }

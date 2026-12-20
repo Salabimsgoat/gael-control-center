@@ -3,7 +3,7 @@ import { session } from "@/lib/auth";
 import { Shell } from "@/components/shell";
 import { Dashboard } from "@/components/dashboard";
 
-const pages = new Set(["", "servidores", "membros", "mensagens", "rankings", "logs", "autenticacao", "historico", "integracoes", "configuracoes", "conta"]);
+const pages = new Set(["", "servidores", "membros", "mensagens", "rankings", "musica", "logs", "autenticacao", "historico", "integracoes", "configuracoes", "conta"]);
 export const dynamic = "force-dynamic";
 
 export default async function Panel({ params }: { params: Promise<{ page?: string[] }> }) {
