@@ -1,0 +1,121 @@
+import { ChannelType, Client, GatewayIntentBits, Options, PermissionFlagsBits, Routes, type APIGuildMember, type Guild, type GuildMember } from "discord.js";
+import { guildConfig } from "./config";
+import { log, type Operator } from "./db";
+import { HttpError } from "./http";
+
+type BotRuntime = { client: Client; retryAt: number; started: boolean };
+const shared = globalThis as typeof globalThis & { aegisBot?: BotRuntime; aegisDirectory?: Map<string, Directory> };
+const configuredToken = () => process.env.DISCORD_BOT_TOKEN?.trim();
+
+export function bootBot() {
+  const token = configuredToken();
+  if (!token) return;
+  if (!shared.aegisBot) {
+    const client = new Client({
+      intents: [GatewayIntentBits.Guilds],
+      makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, GuildMemberManager: 0 }),
+      rest: { timeout: 7000, retries: 0 },
+    });
+    client.on("clientReady", () => log("bot", "bot_online", "Aegis conectado ao gateway."));
+    client.on("shardDisconnect", (event) => log("bot", "bot_desconectado", `Gateway desconectado (${event.code}).`));
+    client.on("shardResume", () => log("bot", "bot_reconectado", "Conexão com o gateway restabelecida."));
+    client.on("shardError", () => log("error", "gateway_erro", "Falha no gateway do Discord."));
+    client.on("error", () => log("error", "bot_erro", "Falha no cliente Aegis."));
+    shared.aegisBot = { client, retryAt: 0, started: false };
+  }
+  const runtime = shared.aegisBot;
+  if (!runtime.started && runtime.retryAt < Date.now()) {
+    runtime.started = true;
+    void runtime.client.login(token).catch(() => {
+      runtime.started = false;
+      runtime.retryAt = Date.now() + 60_000;
+      log("error", "bot_login_falhou", "O bot não conseguiu entrar no Discord. Verifique o token e a conexão.");
+    });
+  }
+  return runtime.client;
+}
+
+export function botStatus() {
+  const client = bootBot();
+  return {
+    state: client?.isReady() ? "online" : client ? "offline" : "pendente",
+    latency: client?.isReady() && client.ws.ping >= 0 ? client.ws.ping : null,
+    uptime: client?.isReady() ? client.uptime : null,
+    name: client?.user?.username ?? "Aegis",
+  };
+}
+
+export type GuildAccess = { guild: Guild; member: GuildMember; target: ReturnType<typeof guildConfig>[number] };
+
+export async function operatorGuilds(actor: Operator) {
+  const client = bootBot();
+  if (!client?.isReady()) return [];
+  const results = await Promise.all(guildConfig().map(async (target): Promise<GuildAccess | null> => {
+    const guild = client.guilds.cache.get(target.id);
+    if (!guild?.available) return null;
+    try {
+      const member = await guild.members.fetch({ user: actor.id, force: true, cache: false });
+      return member.permissions.has(PermissionFlagsBits.ManageGuild) ? { guild, member, target } : null;
+    } catch {
+      return null;
+    }
+  }));
+  return results.filter((entry) => entry !== null);
+}
+
+export function selectGuild(allowed: GuildAccess[], id: string | null) {
+  const match = allowed.find(({ guild }) => guild.id === id);
+  if (!match) throw new HttpError(403, "Servidor indisponível ou sem autorização.");
+  return match;
+}
+
+export async function writableChannels({ guild, member, target }: GuildAccess) {
+  if (!target.channels.length || !guild.client.user) return [];
+  const bot = await guild.members.fetch({ user: guild.client.user.id, force: true, cache: false });
+  const channels = await Promise.all(target.channels.map((id) =>
+    guild.channels.fetch(id, { force: true, cache: false }).catch(() => null)));
+  return channels.flatMap((channel) => {
+    if (!channel || channel.guildId !== guild.id || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) return [];
+    const required = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
+    const operatorPermissions = channel.permissionsFor(member);
+    const botPermissions = channel.permissionsFor(bot);
+    // A conta do painel precisa conseguir publicar diretamente no mesmo canal.
+    if (!operatorPermissions.has(required) || !botPermissions.has(required)) return [];
+    return [{ channel, embed: operatorPermissions.has(PermissionFlagsBits.EmbedLinks) && botPermissions.has(PermissionFlagsBits.EmbedLinks) }];
+  });
+}
+
+type Directory = { expires: number; members: Promise<APIGuildMember[]> };
+
+export async function memberDirectory(guild: Guild) {
+  const directories = shared.aegisDirectory ??= new Map<string, Directory>();
+  const cached = directories.get(guild.id);
+  if (cached && cached.expires > Date.now()) return cached.members;
+  const members = (async () => {
+    const all: APIGuildMember[] = [];
+    let after = "0";
+    for (;;) {
+      const page = await guild.client.rest.get(Routes.guildMembers(guild.id), {
+        query: new URLSearchParams({ limit: "1000", after }),
+      }) as APIGuildMember[];
+      all.push(...page);
+      if (page.length < 1000) return all;
+      const cursor = page[page.length - 1]?.user?.id;
+      if (!cursor || BigInt(cursor) <= BigInt(after)) throw new Error("Paginação inválida na lista de membros.");
+      after = cursor;
+    }
+  })();
+  const directory = { expires: Date.now() + 45_000, members };
+  directories.set(guild.id, directory);
+  const expire = setTimeout(() => {
+    if (directories.get(guild.id) === directory) directories.delete(guild.id);
+  }, 45_000);
+  expire.unref();
+  try {
+    return await members;
+  } catch {
+    if (directories.get(guild.id) === directory) directories.delete(guild.id);
+    log("error", "diretorio_indisponivel", "Falha ao listar membros. Verifique o Server Members Intent.", undefined, guild.id);
+    throw new HttpError(502, "O Discord não liberou a listagem. Confira o Server Members Intent.");
+  }
+}
