@@ -324,6 +324,6 @@ export function Dashboard({ page, operator }: { page: string; operator: Operator
   if (page === "servidores") return <ServersPage />;
   if (page === "musica") return <><PageHeading page={page} description="Busque pelo nome ou cole o link: o Gael toca na call." /><MusicDashboard /></>;
   if (["logs", "autenticacao", "historico"].includes(page)) return <LogsPage page={page} />;
-  if (["membros", "mensagens", "rankings"].includes(page)) return <GuildPage page={page} />;
+  if (["membros", "mensagens", "call", "rankings"].includes(page)) return <GuildPage page={page} />;
   return <SystemPage page={page} operator={operator} />;
 }
