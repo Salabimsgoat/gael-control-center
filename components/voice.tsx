@@ -1,0 +1,100 @@
+"use client";
+import { useState } from "react";
+import { Headphones } from "lucide-react";
+import { Badge, Button, Card, Select } from "./ui/primitives";
+import { api, State, useData } from "./data";
+import { Avatar } from "./shell";
+
+type VoiceMember = {
+  id: string; name: string; username: string; avatar: string | null;
+  bot: boolean; muted: boolean; deafened: boolean;
+  streaming: boolean; camera: boolean;
+};
+type VoiceChannel = {
+  id: string; name: string; limit: number; members: VoiceMember[];
+};
+type VoiceData = {
+  guild: { id: string; name: string };
+  total: number;
+  channels: VoiceChannel[];
+};
+
+// Aba Call: quantas pessoas em cada canal de voz, mover quem está
+// em call para outro canal ou desconectar, pelo painel.
+export function VoicePanel({ guild }: { guild: string }) {
+  const [revision, refresh] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  const query = useData<VoiceData>(`voice?guild=${guild}`, revision, 10000);
+  const data = query.data;
+
+  async function move(member: VoiceMember, channelId: string | null, label: string) {
+    if (busy) return;
+    if (!channelId && !window.confirm(`Desconectar ${member.name} da call?`)) return;
+    setBusy(member.id); setNotice("");
+    try {
+      await api("voice-move", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: guild, userId: member.id, channelId }),
+      });
+      setNotice(`✅ ${member.name} ${label}.`);
+      refresh((value) => value + 1);
+    } catch (error) {
+      setNotice(`⚠️ ${(error as Error).message}`);
+    } finally { setBusy(""); }
+  }
+
+  return <Card>
+    <div className="card-head">
+      <div><h2><Headphones size={18} /> Call agora</h2>
+        <p>{data
+          ? `${data.total} ${data.total === 1 ? "pessoa" : "pessoas"} em call no ${data.guild.name}. Atualiza sozinho.`
+          : "Quem está em cada canal de voz."}</p></div>
+      <Button variant="outline" onClick={() => refresh((value) => value + 1)}>
+        Atualizar</Button>
+    </div>
+    {notice && <p className="muted">{notice}</p>}
+    <State {...query} empty={data && !data.channels.length
+      ? "Nenhum canal de voz neste servidor." : undefined} />
+    <div className="stack">
+      {(data?.channels ?? []).map((channel) => <div key={channel.id}>
+        <div className="stat-row">
+          <span>🔊 {channel.name}</span>
+          <Badge>{channel.members.length}
+            {channel.limit ? `/${channel.limit}` : ""}</Badge>
+        </div>
+        {channel.members.map((member) => <div className="stat-row" key={member.id}>
+          <span className="person">
+            <Avatar image={member.avatar} name={member.name} size={30} />
+            <span>{member.name}
+              {member.bot && <Badge className="ml-2">Bot</Badge>}
+              <small>@{member.username}
+                {member.muted ? " • 🔇 mutado" : ""}
+                {member.deafened ? " • 🔕 surdo" : ""}
+                {member.streaming ? " • 📺 transmitindo" : ""}
+                {member.camera ? " • 📷 câmera" : ""}</small>
+            </span>
+          </span>
+          <span className="role-list">
+            <Select aria-label={`Mover ${member.name}`} value=""
+              disabled={busy === member.id}
+              onChange={(event) => {
+                const target = data?.channels.find(
+                  (item) => item.id === event.target.value);
+                if (target) move(member, target.id, `movido para ${target.name}`);
+              }}>
+              <option value="">Mover para…</option>
+              {(data?.channels ?? [])
+                .filter((item) => item.id !== channel.id)
+                .map((item) => <option key={item.id} value={item.id}>
+                  {item.name}</option>)}
+            </Select>
+            <Button variant="outline" disabled={busy === member.id}
+              onClick={() => move(member, null, "desconectado")}>
+              Desconectar</Button>
+          </span>
+        </div>)}
+      </div>)}
+    </div>
+  </Card>;
+}

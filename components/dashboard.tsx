@@ -7,6 +7,7 @@ import { Badge, Button, Card, Input, Select } from "./ui/primitives";
 import { api, number, Pager, stamp, State, useData, type Bot, type Paged, type Server } from "./data";
 import { MessageCenter } from "./messages";
 import { MusicDashboard } from "./music";
+import { VoicePanel } from "./voice";
 import type { Log, Operator } from "@/lib/db";
 
 const categoryNames: Record<string, string> = { auth: "Autenticação", admin: "Ações administrativas", publication: "Publicações", bot: "Operação do bot", activity: "Atividade voluntária", error: "Erros de integração" };
@@ -294,12 +295,13 @@ function GuildPage({ page }: { page: string }) {
   const descriptions: Record<string, string> = {
     membros: "Pesquise membros e visualize os cargos do servidor selecionado.",
     mensagens: "Crie e publique mensagens pelo bot Aegis.",
+    call: "Veja quem está em call e mova as pessoas entre canais de voz.",
     rankings: "Ranking mensal de publicações com participação voluntária.",
   };
   return <><PageHeading page={page} description={descriptions[page]}>
     {guild && <label className="guild-select">Servidor<Select value={guild.id} onChange={(event) => select(event.target.value)}>{servers.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>}
     </PageHeading><State {...query} empty={query.data && !guild ? "O Aegis precisa estar online, instalado no servidor e sua conta precisa ter a permissão Gerenciar servidor." : undefined} />
-    {guild && (page === "membros" ? <Members key={guild.id} guild={guild.id} /> : page === "mensagens" ? <MessageCenter key={guild.id} guild={guild} /> : <Ranking key={guild.id} guild={guild.id} />)}
+    {guild && (page === "membros" ? <Members key={guild.id} guild={guild.id} /> : page === "mensagens" ? <MessageCenter key={guild.id} guild={guild} /> : page === "call" ? <VoicePanel key={guild.id} guild={guild.id} /> : <Ranking key={guild.id} guild={guild.id} />)}
   </>;
 }
 

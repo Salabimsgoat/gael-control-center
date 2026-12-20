@@ -12,7 +12,7 @@ export function bootBot() {
   if (!token) return;
   if (!shared.aegisBot) {
     const client = new Client({
-      intents: [GatewayIntentBits.Guilds],
+      intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMembers],
       makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, GuildMemberManager: 0 }),
       rest: { timeout: 7000, retries: 0 },
     });
@@ -368,4 +368,88 @@ export async function sendDirectMessage(
   }
   log("admin", "dm_enviada", `DM para ${name} pelo painel.`, actor);
   return { ok: true, to: name };
+}
+
+// Aba Call: quem está em cada canal de voz e mover/desconectar
+// pelo painel, usando as permissões do Gael (Mover membros).
+function configuredGuild(guildId: string) {
+  const client = bootBot();
+  if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  const target = guildConfig().find((item) => item.id === guildId);
+  const guild = target ? client.guilds.cache.get(target.id) : undefined;
+  if (!guild?.available) throw new HttpError(403, "Servidor indisponível.");
+  return guild;
+}
+
+export async function voiceState(guildId: string) {
+  const guild = configuredGuild(guildId);
+  const channels = [...guild.channels.cache.values()]
+    .filter((channel) =>
+      channel.type === ChannelType.GuildVoice
+      || channel.type === ChannelType.GuildStageVoice)
+    .sort((a, b) =>
+      (a.parent?.position ?? 0) - (b.parent?.position ?? 0)
+      || a.position - b.position);
+  let total = 0;
+  const rows = channels.map((channel) => {
+    const members = [...channel.members.values()].map((member) => {
+      const state = member.voice;
+      return {
+        id: member.id,
+        name: member.displayName,
+        username: member.user.username,
+        avatar: member.user.displayAvatarURL({ size: 64 }),
+        bot: member.user.bot,
+        muted: Boolean(state.selfMute || state.serverMute),
+        deafened: Boolean(state.selfDeaf || state.serverDeaf),
+        streaming: Boolean(state.streaming),
+        camera: Boolean(state.selfVideo),
+      };
+    });
+    total += members.length;
+    return {
+      id: channel.id,
+      name: channel.parent ? `${channel.parent.name} / ${channel.name}` : channel.name,
+      limit: "userLimit" in channel ? channel.userLimit : 0,
+      members,
+    };
+  });
+  return { guild: { id: guild.id, name: guild.name }, total, channels: rows };
+}
+
+export async function voiceMove(
+  actor: Operator, guildId: string, userId: string, channelId: string | null,
+) {
+  const guild = configuredGuild(guildId);
+  if (!/^[1-9][0-9]{16,19}$/.test(userId)) throw new HttpError(422, "ID inválido.");
+  const member = await guild.members.fetch({ user: userId, force: true, cache: false })
+    .catch(() => null);
+  if (!member) throw new HttpError(404, "Membro não encontrado no servidor.");
+  if (!member.voice.channelId) throw new HttpError(422, "Essa pessoa não está em call.");
+  let destinationName = "desconectado";
+  if (channelId) {
+    const channel = guild.channels.cache.get(channelId);
+    if (!channel || channel.guildId !== guild.id
+      || (channel.type !== ChannelType.GuildVoice
+        && channel.type !== ChannelType.GuildStageVoice)) {
+      throw new HttpError(422, "Canal de voz inválido.");
+    }
+    destinationName = channel.name;
+  }
+  try {
+    await member.voice.setChannel(channelId,
+      `Movido por ${actor.name} via painel Gael`);
+  } catch (error) {
+    const code = (error as { code?: number }).code;
+    if (code === 50013) {
+      throw new HttpError(403,
+        "O Gael não tem permissão para mover essa pessoa. Confira a "
+        + "permissão Mover membros e a hierarquia do cargo dele.");
+    }
+    throw new HttpError(502, "O Discord recusou mover essa pessoa.");
+  }
+  log("admin", channelId ? "call_mover" : "call_desconectar",
+    `${member.displayName} -> ${destinationName} no ${guild.name}.`,
+    actor, guild.id);
+  return { ok: true, to: destinationName };
 }

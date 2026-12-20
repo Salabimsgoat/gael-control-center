@@ -1,14 +1,14 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Activity, ChevronsLeft, ChevronsRight, CircleUserRound, History, LayoutDashboard, LogIn, LogOut, Menu, MessageSquareText, Music2, Plug, Server, Settings, ShieldHalf, Trophy, Users, X } from "lucide-react";
+import { Activity, ChevronsLeft, ChevronsRight, CircleUserRound, Headphones, History, LayoutDashboard, LogIn, LogOut, Menu, MessageSquareText, Music2, Plug, Server, Settings, ShieldHalf, Trophy, Users, X } from "lucide-react";
 import { Button } from "./ui/primitives";
 import type { Operator } from "@/lib/db";
 
 const groups = [
   { name: "Workspace", items: [
     ["", "Visão geral", LayoutDashboard], ["servidores", "Servidores", Server], ["membros", "Membros", Users],
-    ["mensagens", "Mensagens", MessageSquareText], ["rankings", "Rankings", Trophy], ["musica", "Música", Music2],
+    ["mensagens", "Mensagens", MessageSquareText], ["call", "Call", Headphones], ["rankings", "Rankings", Trophy], ["musica", "Música", Music2],
   ] },
   { name: "Monitoramento", items: [
     ["logs", "Logs do sistema", Activity], ["autenticacao", "Logs de autenticação", LogIn],
