@@ -84,6 +84,92 @@ function ServersPage() {
   </>;
 }
 
+
+type DiscordLogRow = {
+  id: string; at: number;
+  author: { name: string; avatar: string | null; bot: boolean };
+  content: string;
+  embeds: { title: string | null; description: string | null; color: string | null;
+    fields: { name: string; value: string }[]; footer: string | null;
+    image: string | null; thumbnail: string | null }[];
+  attachments: { name: string; url: string; size: number }[];
+};
+type DiscordLogsData = {
+  guild: { id: string; name: string };
+  guilds: { id: string; name: string }[];
+  channel: { id: string; name: string };
+  rows: DiscordLogRow[]; nextBefore: string | null;
+};
+
+function DiscordLogs() {
+  const [guild, setGuild] = useState("");
+  const [before, setBefore] = useState("");
+  const [older, setOlder] = useState<DiscordLogRow[]>([]);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const params = new URLSearchParams();
+  if (guild) params.set("guild", guild);
+  const query = useData<DiscordLogsData>("discord-logs?" + params, revision);
+  const data = query.data;
+  const rows = [...(data?.rows ?? []), ...older];
+  const nextBefore = older.length ? before : data?.nextBefore;
+  async function loadMore() {
+    if (!data || !nextBefore) return;
+    setLoadingMore(true); setMoreError("");
+    try {
+      const page = await api<DiscordLogsData>(
+        `discord-logs?guild=${data.guild.id}&before=${nextBefore}`);
+      setOlder([...older, ...page.rows]);
+      setBefore(page.nextBefore ?? "");
+    } catch (error) { setMoreError((error as Error).message); }
+    finally { setLoadingMore(false); }
+  }
+  return <Card>
+    <div className="card-head">
+      <div><h2>Logs do Discord</h2>
+        <p>{data ? `#${data.channel.name} · ${data.guild.name}` : "Canal de logs dos servidores"}</p></div>
+      <div className="flex gap-2">
+        {data && data.guilds.length > 1 && <Select aria-label="Servidor" value={data.guild.id}
+          onChange={(event) => { setGuild(event.target.value); setOlder([]); setBefore(""); }}>
+          {data.guilds.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+        </Select>}
+        <Button variant="outline" onClick={() => { setOlder([]); setBefore(""); setRevision(revision + 1); }}>
+          Atualizar</Button>
+      </div>
+    </div>
+    <State {...query} empty={data && !rows.length ? "Nenhum log neste canal ainda." : undefined} />
+    <div className="discord-logs">
+      {rows.map((row) => <article className="discord-log" key={row.id}>
+        <div className="person">
+          <Avatar image={row.author.avatar} name={row.author.name} size={34} />
+          <div><b>{row.author.name}</b>{row.author.bot && <Badge>APP</Badge>}
+            <small>{stamp(row.at)}</small></div>
+        </div>
+        {row.content && <p className="discord-log-content">{row.content}</p>}
+        {row.embeds.map((embed, index) => <div className="discord-embed" key={index}
+          style={embed.color ? { borderLeftColor: embed.color } : undefined}>
+          {embed.title && <b>{embed.title}</b>}
+          {embed.description && <p>{embed.description}</p>}
+          {embed.fields.map((field, fieldIndex) => <div key={fieldIndex}>
+            <b>{field.name}</b><p>{field.value}</p></div>)}
+          {embed.image && <img src={embed.image} alt="" loading="lazy" />}
+          {embed.thumbnail && <img src={embed.thumbnail} alt="" loading="lazy" />}
+          {embed.footer && <small>{embed.footer}</small>}
+        </div>)}
+        {row.attachments.map((file) => <div key={file.url}>
+          {/\.(png|jpe?g|gif|webp)$/i.test(file.name)
+            ? <img className="discord-log-image" src={file.url} alt={file.name} loading="lazy" />
+            : <a href={file.url} target="_blank" rel="noreferrer">📎 {file.name}</a>}
+        </div>)}
+      </article>)}
+    </div>
+    {moreError && <State error={moreError} />}
+    {nextBefore && <Button variant="outline" onClick={loadMore} disabled={loadingMore}>
+      {loadingMore ? "Carregando…" : "Carregar logs mais antigos"}</Button>}
+  </Card>;
+}
+
 function LogsPage({ page }: { page: string }) {
   const group = page === "autenticacao" ? "auth" : page === "historico" ? "admin" : "";
   const [filters, setFilters] = useState({ q: "", actor: "", category: "", event: "", from: "", to: "" });
@@ -112,7 +198,9 @@ function LogsPage({ page }: { page: string }) {
   }
   return <><PageHeading page={page} description={group === "auth" ? "Entradas, tentativas recusadas e encerramentos de sessão." : "Consulte e exporte os registros disponíveis para a sua conta."}>
     <Button variant="outline" onClick={download} disabled={exporting || query.loading}><Download size={16} />{exporting ? "Exportando…" : "Exportar CSV"}</Button>
-  </PageHeading><Card>
+  </PageHeading>
+  {page === "logs" && <DiscordLogs />}
+  <Card>
     <form className="filters" onSubmit={(event) => { event.preventDefault(); setIndex(1); setActive(filters); }}>
       <label>Pesquisar<Input placeholder="Evento ou detalhe" value={filters.q} onChange={(event) => setFilters({ ...filters, q: event.target.value })} /></label>
       <label>Operador<Input placeholder="Nome ou ID Discord" value={filters.actor} onChange={(event) => setFilters({ ...filters, actor: event.target.value })} /></label>

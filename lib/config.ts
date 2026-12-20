@@ -22,10 +22,12 @@ export function appUrl() {
 
 export function guildConfig() {
   const targets = [
-    { name: "Ꝭĝatum", id: process.env.LEGATUM_GUILD_ID?.trim(), channels: parseIds(process.env.LEGATUM_CHANNEL_IDS) },
-    { name: "Aegis", id: process.env.AEGIS_GUILD_ID?.trim(), channels: parseIds(process.env.AEGIS_CHANNEL_IDS) },
+    { name: "Ꝭĝatum", id: process.env.LEGATUM_GUILD_ID?.trim(), channels: parseIds(process.env.LEGATUM_CHANNEL_IDS),
+      logChannel: process.env.LEGATUM_LOG_CHANNEL_ID?.trim() || "1583283343032844288" },
+    { name: "Aegis", id: process.env.AEGIS_GUILD_ID?.trim(), channels: parseIds(process.env.AEGIS_CHANNEL_IDS),
+      logChannel: process.env.AEGIS_LOG_CHANNEL_ID?.trim() || "1583959463994335446" },
   ];
-  if (targets.some(({ id, channels }) => (id ? !isSnowflake(id) : channels.length > 0)) ||
+  if (targets.some(({ id, channels, logChannel }) => (id ? !isSnowflake(id) || !isSnowflake(logChannel) : channels.length > 0)) ||
       (targets[0].id && targets[0].id === targets[1].id)) throw new Error("Configuração de servidores inválida.");
   return targets.filter((target): target is typeof target & { id: string } => Boolean(target.id));
 }

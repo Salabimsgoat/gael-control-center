@@ -119,3 +119,62 @@ export async function memberDirectory(guild: Guild) {
     throw new HttpError(502, "O Discord não liberou a listagem. Confira o Server Members Intent.");
   }
 }
+
+
+export type DiscordLog = {
+  id: string; at: number;
+  author: { name: string; avatar: string | null; bot: boolean };
+  content: string;
+  embeds: { title: string | null; description: string | null; color: string | null;
+    fields: { name: string; value: string }[]; footer: string | null;
+    image: string | null; thumbnail: string | null }[];
+  attachments: { name: string; url: string; size: number }[];
+};
+
+// Visualização dos logs: lê as mensagens recentes do canal de log de
+// cada servidor (Ꝭĝatum: Aurora + Gael; Aegis: repasse recebido).
+export async function discordLogs(allowed: GuildAccess[], guildId: string | null, before: string | null) {
+  const access = guildId ? selectGuild(allowed, guildId) : allowed[0];
+  if (!access) throw new HttpError(403, "Servidor indisponível ou sem autorização.");
+  const { guild, member, target } = access;
+  const channel = await guild.channels.fetch(target.logChannel, { force: true, cache: false }).catch(() => null);
+  if (!channel?.isTextBased() || channel.guildId !== guild.id) {
+    throw new HttpError(502, "Canal de logs não encontrado neste servidor.");
+  }
+  const bot = guild.client.user
+    ? await guild.members.fetch({ user: guild.client.user.id, force: true, cache: false }).catch(() => null)
+    : null;
+  const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
+  if (!channel.permissionsFor(member)?.has(needed) || !bot || !channel.permissionsFor(bot)?.has(needed)) {
+    throw new HttpError(403, "Sem permissão para ler o canal de logs deste servidor.");
+  }
+  const messages = await channel.messages.fetch({
+    limit: 50,
+    ...(before && /^[1-9][0-9]{16,19}$/.test(before) ? { before } : {}),
+  }).catch(() => null);
+  if (!messages) throw new HttpError(502, "O Discord não liberou as mensagens do canal de logs.");
+  const rows: DiscordLog[] = [...messages.values()].map((message) => ({
+    id: message.id,
+    at: message.createdTimestamp,
+    author: {
+      name: message.author.username,
+      avatar: message.author.displayAvatarURL({ size: 64 }),
+      bot: message.author.bot,
+    },
+    content: message.content,
+    embeds: message.embeds.map((embed) => ({
+      title: embed.title, description: embed.description,
+      color: embed.hexColor, fields: embed.fields.map(({ name, value }) => ({ name, value })),
+      footer: embed.footer?.text ?? null,
+      image: embed.image?.url ?? null, thumbnail: embed.thumbnail?.url ?? null,
+    })),
+    attachments: [...message.attachments.values()].map(({ name, url, size }) => ({ name, url, size })),
+  }));
+  return {
+    guild: { id: guild.id, name: guild.name },
+    guilds: allowed.map(({ guild: item }) => ({ id: item.id, name: item.name })),
+    channel: { id: channel.id, name: "name" in channel ? channel.name : "logs" },
+    rows,
+    nextBefore: rows.length === 50 ? rows[rows.length - 1].id : null,
+  };
+}

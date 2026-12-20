@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { botStatus, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
+import { botStatus, discordLogs, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { endSession, finishLogin, session, startLogin } from "@/lib/auth";
 import { db, log, rate, transaction } from "@/lib/db";
 import { appUrl, guildConfig, oauthReady, operatorIds } from "@/lib/config";
@@ -70,6 +70,9 @@ async function dispatch(request: NextRequest, { params }: Context) {
     return json(records(query, guildIds));
   }
 
+  if (!post && target === "discord-logs") {
+    return json(await discordLogs(allowed, query.get("guild"), query.get("before")));
+  }
   if (!post && target === "members") {
     const { guild } = selectGuild(allowed, query.get("guild"));
     const roles = guild.roles.cache.filter((role) => role.id !== guild.id);
