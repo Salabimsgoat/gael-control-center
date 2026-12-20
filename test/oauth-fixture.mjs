@@ -1,6 +1,9 @@
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   if (input === "https://discord.com/api/v10/oauth2/token") {
+    if (init.body.has("client_secret") || !/^[\w-]{43}$/.test(init.body.get("code_verifier") || "")) {
+      return Response.json({ error: "invalid_request" }, { status: 400 });
+    }
     return Response.json({ access_token: init.body.get("code") });
   }
   if (input === "https://discord.com/api/v10/users/@me") {

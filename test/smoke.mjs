@@ -10,7 +10,7 @@ const path = await mkdtemp(join(tmpdir(), "aegis-test-"));
 const server = spawn(process.execPath, ["--import", "./test/oauth-fixture.mjs", "./node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", "3518"], {
   env: { ...process.env, APP_URL: origin, DATABASE_PATH: join(path, "test.sqlite"),
     AUTHORIZED_DISCORD_IDS: "123456789012345678", DISCORD_CLIENT_ID: "323456789012345678",
-    DISCORD_CLIENT_SECRET: "fixture-value", DISCORD_BOT_TOKEN: "", LEGATUM_GUILD_ID: "", AEGIS_GUILD_ID: "",
+    DISCORD_CLIENT_SECRET: "", DISCORD_BOT_TOKEN: "", LEGATUM_GUILD_ID: "", AEGIS_GUILD_ID: "",
     LEGATUM_CHANNEL_IDS: "", AEGIS_CHANNEL_IDS: "" },
   stdio: "inherit",
 });
