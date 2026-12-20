@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { session } from "@/lib/auth";
 import { oauthReady } from "@/lib/config";
 import { Button } from "@/components/ui/primitives";
+import { GaelHubMusic } from "@/components/hub";
 
 export const dynamic = "force-dynamic";
 
@@ -15,9 +16,12 @@ const errors: Record<string, string> = {
   rate: "Limite de tentativas atingido. Aguarde um minuto.",
 };
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+export default async function Login({ searchParams }: { searchParams: Promise<{ error?: string; frame_id?: string }> }) {
+  const params = await searchParams;
+  // Dentro da Activity do Discord, a raiz é o Gael Hub Music.
+  if (params.frame_id) return <GaelHubMusic />;
   if (await session()) redirect("/painel");
-  const error = (await searchParams).error;
+  const error = params.error;
   const ready = oauthReady();
   return <main className="login">
     <section className="login-main">

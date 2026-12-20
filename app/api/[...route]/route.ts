@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
 import { botStatus, discordLogs, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { musicControl, musicState } from "@/lib/music";
+import { activityMusicControl, activityMusicState, activityToken } from "@/lib/activity";
 import { endSession, finishLogin, session, startLogin } from "@/lib/auth";
 import { db, log, rate, transaction } from "@/lib/db";
 import { appUrl, guildConfig, oauthReady, operatorIds } from "@/lib/config";
@@ -17,7 +18,17 @@ async function dispatch(request: NextRequest, { params }: Context) {
   const target = (await params).route.join("/");
   const query = request.nextUrl.searchParams;
   const post = request.method === "POST";
-  if (post) originCheck(request);
+  // Rotas da Activity autenticam por token Bearer, não por cookie.
+  if (post && !target.startsWith("activity-")) originCheck(request);
+  if (post && target === "activity-token") {
+    return json(await activityToken(await readJson(request)));
+  }
+  if (!post && target === "activity-music") {
+    return json(await activityMusicState(request));
+  }
+  if (post && target === "activity-music") {
+    return json(await activityMusicControl(request, await readJson(request)));
+  }
   if (post && target === "oauth/start") return startLogin();
   if (!post && target === "oauth/callback") return finishLogin(request as NextRequest);
   const current = await session();

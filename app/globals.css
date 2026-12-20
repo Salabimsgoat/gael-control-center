@@ -204,3 +204,25 @@ input[type=checkbox] { accent-color: var(--accent); }
 .music-volume { display: flex; gap: 8px; align-items: center; margin-left: auto; }
 .music-queue { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
 .music-queue li { display: flex; justify-content: space-between; gap: 12px; }
+
+/* Gael Hub Music (Activity) */
+.hub { min-height: 100vh; padding: 20px; display: grid; gap: 14px;
+  align-content: start; max-width: 860px; margin: 0 auto;
+  background: radial-gradient(700px 400px at 15% 0%, rgba(123,97,255,.35), transparent),
+    radial-gradient(700px 400px at 90% 100%, rgba(232,67,147,.25), transparent); }
+.hub-head { display: flex; gap: 12px; align-items: center; }
+.hub-head h1 { margin: 0; font-size: 24px; }
+.hub-logo { width: 44px; height: 44px; border-radius: 14px; display: grid;
+  place-items: center; color: #fff;
+  background: linear-gradient(135deg, #7b61ff, #e84393); }
+.hub-search { display: flex; gap: 10px; }
+.hub-search input { flex: 1; background: rgba(255,255,255,.07);
+  border: 1px solid rgba(255,255,255,.16); border-radius: 12px;
+  padding: 12px 14px; color: inherit; }
+.hub-search button, .music-controls button {
+  background: linear-gradient(135deg, #7b61ff, #e84393); color: #fff;
+  border: 0; border-radius: 12px; padding: 10px 16px; cursor: pointer;
+  display: inline-flex; gap: 8px; align-items: center; }
+.hub-card { background: rgba(255,255,255,.06);
+  border: 1px solid rgba(255,255,255,.12); border-radius: 18px; padding: 18px; }
+.hub-status, .hub-notice { opacity: .8; margin: 0; }
