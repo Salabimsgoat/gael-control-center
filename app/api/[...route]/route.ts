@@ -129,7 +129,10 @@ async function dispatch(request: NextRequest, { params }: Context) {
   if (!post && target === "messages") {
     const access = selectGuild(allowed, query.get("guild"));
     const writable = await writableChannels(access);
-    const channels = writable.map(({ channel, embed }) => ({ id: channel.id, name: channel.name, embed }));
+    const channels = writable.map(({ channel, embed }) => ({
+      id: channel.id, embed,
+      name: channel.parent ? `${channel.parent.name} / ${channel.name}` : channel.name,
+    }));
     const channelIds = channels.map(({ id }) => id);
     const filter = `WHERE guild_id = ? AND channel_id IN (${slots(channelIds)})`;
     const parameters = [access.guild.id, ...channelIds];

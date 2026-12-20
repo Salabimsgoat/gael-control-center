@@ -71,21 +71,25 @@ export function selectGuild(allowed: GuildAccess[], id: string | null) {
   return match;
 }
 
-export async function writableChannels({ guild, member, target }: GuildAccess) {
-  if (!target.channels.length || !guild.client.user) return [];
+export async function writableChannels({ guild, target }: GuildAccess) {
+  if (!guild.client.user) return [];
   const bot = await guild.members.fetch({ user: guild.client.user.id, force: true, cache: false });
-  const channels = await Promise.all(target.channels.map((id) =>
-    guild.channels.fetch(id, { force: true, cache: false }).catch(() => null)));
-  return channels.flatMap((channel) => {
+  // Sem lista configurada, mostra TODOS os chats de texto onde o
+  // Gael consegue ver e enviar (pedido do Yuri: aba Mensagens com
+  // todos os chats disponíveis). Com lista, respeita a lista.
+  const fetched = target.channels.length
+    ? await Promise.all(target.channels.map((id) =>
+        guild.channels.fetch(id, { force: true, cache: false }).catch(() => null)))
+    : [...(await guild.channels.fetch()).values()];
+  return fetched.flatMap((channel) => {
     if (!channel || channel.guildId !== guild.id || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) return [];
     const required = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-    const operatorPermissions = member ? channel.permissionsFor(member) : null;
     const botPermissions = channel.permissionsFor(bot);
     if (!botPermissions.has(required)) return [];
-    if (operatorPermissions && !operatorPermissions.has(required)) return [];
-    return [{ channel, embed: botPermissions.has(PermissionFlagsBits.EmbedLinks)
-      && (operatorPermissions?.has(PermissionFlagsBits.EmbedLinks) ?? true) }];
-  });
+    return [{ channel, embed: botPermissions.has(PermissionFlagsBits.EmbedLinks) }];
+  }).sort((a, b) =>
+    (a.channel.parent?.position ?? 0) - (b.channel.parent?.position ?? 0)
+    || a.channel.position - b.channel.position);
 }
 
 type Directory = { expires: number; members: Promise<APIGuildMember[]> };
