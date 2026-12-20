@@ -390,31 +390,43 @@ export async function voiceState(guildId: string) {
     .sort((a, b) =>
       (a.parent?.position ?? 0) - (b.parent?.position ?? 0)
       || a.position - b.position);
-  let total = 0;
-  const rows = channels.map((channel) => {
-    const members = [...channel.members.values()].map((member) => {
-      const state = member.voice;
-      return {
-        id: member.id,
-        name: member.displayName,
-        username: member.user.username,
-        avatar: member.user.displayAvatarURL({ size: 64 }),
-        bot: member.user.bot,
-        muted: Boolean(state.selfMute || state.serverMute),
-        deafened: Boolean(state.selfDeaf || state.serverDeaf),
-        streaming: Boolean(state.streaming),
-        camera: Boolean(state.selfVideo),
-      };
-    });
-    total += members.length;
-    return {
-      id: channel.id,
-      name: channel.parent ? `${channel.parent.name} / ${channel.name}` : channel.name,
-      limit: "userLimit" in channel ? channel.userLimit : 0,
-      members,
+  // Estados de voz vêm do gateway (GuildVoiceStates); não usar
+  // channel.members porque o cache de membros é limitado a 0.
+  const states = [...guild.voiceStates.cache.values()]
+    .filter((state) => state.channelId);
+  const membersByChannel = new Map<string, unknown[]>();
+  for (const state of states) {
+    const member = state.member
+      ?? await guild.members.fetch(state.id).catch(() => null);
+    const user = member?.user
+      ?? await guild.client.users.fetch(state.id).catch(() => null);
+    if (!user) continue;
+    const row = {
+      id: state.id,
+      name: member?.displayName || user.username,
+      username: user.username,
+      avatar: user.displayAvatarURL({ size: 64 }),
+      bot: user.bot,
+      muted: Boolean(state.selfMute || state.serverMute),
+      deafened: Boolean(state.selfDeaf || state.serverDeaf),
+      streaming: Boolean(state.streaming),
+      camera: Boolean(state.selfVideo),
     };
-  });
-  return { guild: { id: guild.id, name: guild.name }, total, channels: rows };
+    const list = membersByChannel.get(state.channelId!) ?? [];
+    list.push(row);
+    membersByChannel.set(state.channelId!, list);
+  }
+  const rows = channels.map((channel) => ({
+    id: channel.id,
+    name: channel.parent ? `${channel.parent.name} / ${channel.name}` : channel.name,
+    limit: "userLimit" in channel ? channel.userLimit : 0,
+    members: membersByChannel.get(channel.id) ?? [],
+  }));
+  return {
+    guild: { id: guild.id, name: guild.name },
+    total: states.length,
+    channels: rows,
+  };
 }
 
 export async function voiceMove(
