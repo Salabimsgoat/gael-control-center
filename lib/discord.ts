@@ -128,6 +128,34 @@ export async function memberDirectory(guild: Guild) {
 }
 
 
+// Troca menções cruas (<@id>, <@&id>, <#id>) pelo nome legível,
+// para o @ aparecer como usuário/cargo/canal no painel.
+function readableContent(message: {
+  content: string;
+  mentions: {
+    users: Map<string, { username: string }>;
+    members?: Map<string, { displayName: string }> | null;
+    roles: Map<string, { name: string }>;
+    channels: Map<string, { name?: string }>;
+  };
+}) {
+  return message.content
+    .replace(/<@!?(\d+)>/g, (raw, id: string) => {
+      const name = message.mentions.members?.get(id)?.displayName
+        ?? message.mentions.users.get(id)?.username;
+      return name ? `@${name}` : raw;
+    })
+    .replace(/<@&(\d+)>/g, (raw, id: string) => {
+      const name = message.mentions.roles.get(id)?.name;
+      return name ? `@${name}` : raw;
+    })
+    .replace(/<#(\d+)>/g, (raw, id: string) => {
+      const name = message.mentions.channels.get(id)?.name;
+      return name ? `#${name}` : raw;
+    })
+    .replace(/<a?:(\w+):\d+>/g, ":$1:");
+}
+
 export type DiscordLog = {
   id: string; at: number;
   author: { name: string; avatar: string | null; bot: boolean };
@@ -182,7 +210,7 @@ export async function discordLogs(actor: Operator, guildId: string | null, befor
       avatar: message.author.displayAvatarURL({ size: 64 }),
       bot: message.author.bot,
     },
-    content: message.content,
+    content: readableContent(message),
     embeds: message.embeds.map((embed) => ({
       title: embed.title, description: embed.description,
       color: embed.hexColor, fields: embed.fields.map(({ name, value }) => ({ name, value })),
@@ -298,7 +326,7 @@ export async function channelMessages(
       avatar: message.author.displayAvatarURL({ size: 64 }),
       bot: message.author.bot,
     },
-    content: message.content,
+    content: readableContent(message),
     embeds: message.embeds.map((embed) => ({
       title: embed.title, description: embed.description,
       color: embed.hexColor, fields: embed.fields.map(({ name, value }) => ({ name, value })),
