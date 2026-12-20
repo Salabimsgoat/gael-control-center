@@ -21,7 +21,7 @@ npm start
 
 ## Configurar a aplicação Aegis
 
-1. Entre no [Discord Developer Portal](https://discord.com/developers/applications) e crie uma aplicação chamada **Aegis**. Use o Application ID e o Client Secret da aba **OAuth2** em `DISCORD_CLIENT_ID` e `DISCORD_CLIENT_SECRET`. Na seção **Bot**, gere o token do Aegis e coloque-o em `DISCORD_BOT_TOKEN`.
+1. Entre no [Discord Developer Portal](https://discord.com/developers/applications) e crie uma aplicação chamada **Aegis**. Use o Application ID em `DISCORD_CLIENT_ID`. O PKCE permite fazer a troca do código sem Client Secret. Preencha `DISCORD_CLIENT_SECRET` apenas se quiser autenticar a aplicação também com um segredo. Na seção **Bot**, gere o token do Aegis e coloque-o em `DISCORD_BOT_TOKEN`.
 2. Adicione o callback `/api/oauth/callback` no OAuth2 do Aegis. Em desenvolvimento local, o endereço completo padrão é `http://localhost:3000/api/oauth/callback`. Em Codespaces, copie a origem da porta 3000 no painel **Ports** e registre esse endereço com o sufixo do callback. Com `APP_URL` vazio, o app calcula a origem a partir de `CODESPACE_NAME` e `GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN`, ou usa `http://localhost:3000` fora do Codespaces. Ajuste `APP_URL` explicitamente se estiver usando outro endereço. A porta privada exige acesso do operador no GitHub. Uma implantação HTTPS estável é adequada para acesso compartilhado.
 3. Ative apenas **Server Members Intent** entre os intents privilegiados do Aegis. A API REST de membros exige essa opção. No gateway, o código usa `Guilds`, suficiente para a conexão, informações de servidores e eventos de operação.
 4. Configure a instalação em servidor com o escopo `bot` e permissões iniciais em zero. Um proprietário autorizado instala o Aegis em **Ꝭĝatum** e **Aegis**. Para cada canal de publicação, permita ao cargo do bot **Ver canal** e **Enviar mensagens**. Conceda **Inserir links** nos canais em que embeds serão usados. O operador precisa dessas mesmas permissões pessoais no canal e de **Gerenciar servidor** no servidor.
@@ -32,7 +32,7 @@ npm start
 | --- | --- |
 | `APP_URL` | Origem pública do painel, sem caminho |
 | `DISCORD_CLIENT_ID` | Application ID do Aegis |
-| `DISCORD_CLIENT_SECRET` | Client Secret do OAuth2 do Aegis |
+| `DISCORD_CLIENT_SECRET` | Client Secret opcional do OAuth2 do Aegis |
 | `DISCORD_BOT_TOKEN` | Token do bot Aegis |
 | `AUTHORIZED_DISCORD_IDS` | IDs Discord de operadores, separados por vírgulas |
 | `LEGATUM_GUILD_ID`, `AEGIS_GUILD_ID` | IDs dos dois servidores |
