@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { ListMusic, Music2, Pause, Play, Repeat, Search, SkipForward, Square, Volume2, X } from "lucide-react";
+import { ListMusic, Music2, Pause, Play, RefreshCw, Repeat, Search, SkipForward, Square, Volume2, X } from "lucide-react";
 
 const CLIENT_ID = "1583845846871703666";
 
@@ -46,6 +46,12 @@ export function GaelHubMusic() {
   const [channelId, setChannelId] = useState("");
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
+  const [results, setResults] = useState<{
+    videoId: string; title: string; duration: string;
+    uploader: string; thumbnail: string; url: string;
+  }[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [searching, setSearching] = useState(false);
   const [now, setNow] = useState(Date.now());
   const tokenRef = useRef("");
 
@@ -132,6 +138,33 @@ export function GaelHubMusic() {
     setTimeout(() => { void load(); }, 4000);
   }
 
+  async function doSearch(nextOffset = 0) {
+    if (!search.trim()) return;
+    setSearching(true);
+    try {
+      const response = await fetch(
+        `/api/activity-search?q=${encodeURIComponent(search.trim())}&offset=${nextOffset}`,
+        { headers: { Authorization: `Bearer ${tokenRef.current}` } });
+      const data = await response.json();
+      setResults(data.results ?? []);
+      setOffset(nextOffset);
+      if (!data.results?.length) setNotice("Nenhum resultado. Tenta outro nome.");
+    } catch {
+      setNotice("A busca falhou. Tenta de novo.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function playUrl(url: string) {
+    await control("play", {
+      query: url,
+      voiceChannelId: channelId || guild?.voiceChannels[0]?.id,
+    });
+    setNotice("Tocando a escolhida…");
+    setResults([]);
+  }
+
   async function play() {
     if (!search.trim()) return;
     await control("play", {
@@ -155,10 +188,25 @@ export function GaelHubMusic() {
         <input aria-label="Música ou link"
           placeholder="Nome da música ou link do YouTube…"
           value={search} onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") void play(); }} />
-        <button onClick={() => void play()}><Search size={16} /> Tocar</button>
+          onKeyDown={(e) => { if (e.key === "Enter") void doSearch(0); }} />
+        <button onClick={() => void doSearch(0)}>
+          <Search size={16} /> {searching ? "Buscando…" : "Buscar"}
+        </button>
+        {results.length > 0 && <button onClick={() => void doSearch(offset + 4)}>
+          <RefreshCw size={16} /> Outros
+        </button>}
       </div>
     </header>
+    {results.length > 0 && <ul className="music-results">
+      {results.map((result) => <li key={result.videoId}>
+        <img src={thumb(result.thumbnail) ?? undefined} alt="" />
+        <div><b>{result.title}</b>
+          <small>{result.uploader} · {result.duration}</small></div>
+        <button onClick={() => void playUrl(result.url)}>
+          <Play size={15} /> Tocar
+        </button>
+      </li>)}
+    </ul>}
     {status && <p className="hub-status">{status}</p>}
     {notice && <p className="hub-notice">{notice}</p>}
     <div className="hub-body">

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Music2, Pause, Play, Search, SkipForward, Square, Volume2 } from "lucide-react";
+import { Music2, Pause, Play, RefreshCw, Search, SkipForward, Square, Volume2 } from "lucide-react";
 import { api, useData } from "./data";
 import { Button, Card } from "./ui/primitives";
 
@@ -30,6 +30,12 @@ export function MusicDashboard() {
   const [voiceChannelId, setVoiceChannelId] = useState("");
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
+  const [results, setResults] = useState<{
+    videoId: string; title: string; duration: string;
+    uploader: string; thumbnail: string; url: string;
+  }[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [searching, setSearching] = useState(false);
   const [now, setNow] = useState(Date.now());
 
   useEffect(() => {
@@ -55,6 +61,30 @@ export function MusicDashboard() {
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Falha ao enviar comando.");
     }
+  }
+
+  async function doSearch(nextOffset = 0) {
+    if (!search.trim()) return;
+    setSearching(true);
+    try {
+      const data = await api<{ results: typeof results }>(
+        `music-search?q=${encodeURIComponent(search.trim())}&offset=${nextOffset}`);
+      setResults(data.results);
+      setOffset(nextOffset);
+      if (!data.results.length) setNotice("Nenhum resultado. Tenta outro nome.");
+    } catch {
+      setNotice("A busca falhou. Tenta de novo.");
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function playUrl(url: string) {
+    await control("play", {
+      query: url,
+      voiceChannelId: voiceChannelId || guild?.voiceChannels[0]?.id,
+    });
+    setNotice("Tocando a escolhida…");
   }
 
   async function play() {
@@ -88,9 +118,25 @@ export function MusicDashboard() {
         </select>
         <input aria-label="Música ou link" placeholder="Nome da música ou link do YouTube…"
           value={search} onChange={(e) => setSearch(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") void play(); }} />
-        <Button onClick={() => void play()}><Search size={16} /> Tocar</Button>
+          onKeyDown={(e) => { if (e.key === "Enter") void doSearch(0); }} />
+        <Button onClick={() => void doSearch(0)}>
+          <Search size={16} /> {searching ? "Buscando…" : "Buscar"}
+        </Button>
+        {results.length > 0 && <Button variant="outline"
+          onClick={() => void doSearch(offset + 4)}>
+          <RefreshCw size={16} /> Outros resultados
+        </Button>}
       </div>
+      {results.length > 0 && <ul className="music-results">
+        {results.map((result) => <li key={result.videoId}>
+          <img src={result.thumbnail} alt="" />
+          <div><b>{result.title}</b>
+            <small>{result.uploader} · {result.duration}</small></div>
+          <Button onClick={() => void playUrl(result.url)}>
+            <Play size={15} /> Tocar
+          </Button>
+        </li>)}
+      </ul>}
       {notice && <p className="muted">{notice}</p>}
       {query.data && !query.data.botOnline &&
         <p className="muted">O bot ainda não publicou o estado da música. Se ele estiver online, aguarde alguns segundos.</p>}

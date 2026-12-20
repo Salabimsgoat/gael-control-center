@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import { botStatus, discordLogs, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { musicControl, musicState } from "@/lib/music";
 import { activityMusicControl, activityMusicState, activityToken } from "@/lib/activity";
+import { searchMusic } from "@/lib/search";
 import { endSession, finishLogin, session, startLogin } from "@/lib/auth";
 import { db, log, rate, transaction } from "@/lib/db";
 import { appUrl, guildConfig, oauthReady, operatorIds } from "@/lib/config";
@@ -22,6 +23,10 @@ async function dispatch(request: NextRequest, { params }: Context) {
   if (post && !target.startsWith("activity-")) originCheck(request);
   if (post && target === "activity-token") {
     return json(await activityToken(await readJson(request)));
+  }
+  if (!post && target === "activity-search") {
+    return json(await searchMusic(query.get("q") ?? "",
+      Number(query.get("offset") ?? 0)));
   }
   if (!post && target === "activity-music") {
     return json(await activityMusicState(request));
@@ -83,6 +88,10 @@ async function dispatch(request: NextRequest, { params }: Context) {
   }
 
   if (!post && target === "music") return json(await musicState());
+  if (!post && target === "music-search") {
+    return json(await searchMusic(query.get("q") ?? "",
+      Number(query.get("offset") ?? 0)));
+  }
   if (post && target === "music") {
     return json(await musicControl(actor.id, await readJson(request)));
   }
