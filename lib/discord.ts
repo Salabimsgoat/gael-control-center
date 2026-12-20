@@ -136,7 +136,7 @@ function readableContent(message: {
     users: Map<string, { username: string }>;
     members?: Map<string, { displayName: string }> | null;
     roles: Map<string, { name: string }>;
-    channels: Map<string, { name?: string }>;
+    channels: Map<string, unknown>;
   };
 }) {
   return message.content
@@ -150,7 +150,7 @@ function readableContent(message: {
       return name ? `@${name}` : raw;
     })
     .replace(/<#(\d+)>/g, (raw, id: string) => {
-      const name = message.mentions.channels.get(id)?.name;
+      const name = (message.mentions.channels.get(id) as { name?: string } | undefined)?.name;
       return name ? `#${name}` : raw;
     })
     .replace(/<a?:(\w+):\d+>/g, ":$1:");
