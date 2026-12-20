@@ -261,3 +261,55 @@ export async function moderateMember(
     `${action} em ${userId} no ${guild.name}: ${cleanReason}`, actor, guild.id);
   return { ok: true, action, userId, guild: guild.name };
 }
+
+// Visualizador de chat da aba Mensagens: mensagens novas e antigas
+// de qualquer canal onde o Gael consegue ler (membros e bots).
+export async function channelMessages(
+  guildId: string, channelId: string, before: string | null,
+) {
+  const client = bootBot();
+  if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  const target = guildConfig().find((item) => item.id === guildId);
+  const guild = target ? client.guilds.cache.get(target.id) : undefined;
+  if (!guild?.available) throw new HttpError(403, "Servidor indisponível.");
+  if (!/^[1-9][0-9]{16,19}$/.test(channelId)) throw new HttpError(422, "Canal inválido.");
+  const channel = await guild.channels.fetch(channelId, { force: true, cache: false })
+    .catch(() => null);
+  if (!channel?.isTextBased() || channel.guildId !== guild.id) {
+    throw new HttpError(404, "Canal não encontrado neste servidor.");
+  }
+  const bot = guild.client.user
+    ? await guild.members.fetch({ user: guild.client.user.id, force: true, cache: false }).catch(() => null)
+    : null;
+  const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
+  if (!bot || !channel.permissionsFor(bot)?.has(needed)) {
+    throw new HttpError(403, "O Gael não consegue ler esse canal.");
+  }
+  const messages = await channel.messages.fetch({
+    limit: 50, cache: false,
+    ...(before && /^[1-9][0-9]{16,19}$/.test(before) ? { before } : {}),
+  }).catch(() => null);
+  if (!messages) throw new HttpError(502, "O Discord não liberou as mensagens desse canal.");
+  const rows: DiscordLog[] = [...messages.values()].map((message) => ({
+    id: message.id,
+    at: message.createdTimestamp,
+    author: {
+      name: message.member?.displayName || message.author.username,
+      avatar: message.author.displayAvatarURL({ size: 64 }),
+      bot: message.author.bot,
+    },
+    content: message.content,
+    embeds: message.embeds.map((embed) => ({
+      title: embed.title, description: embed.description,
+      color: embed.hexColor, fields: embed.fields.map(({ name, value }) => ({ name, value })),
+      footer: embed.footer?.text ?? null,
+      image: embed.image?.url ?? null, thumbnail: embed.thumbnail?.url ?? null,
+    })),
+    attachments: [...message.attachments.values()].map(({ name, url, size }) => ({ name, url, size })),
+  }));
+  return {
+    channel: { id: channel.id, name: "name" in channel ? channel.name : "chat" },
+    rows,
+    nextBefore: rows.length === 50 ? rows[rows.length - 1].id : null,
+  };
+}

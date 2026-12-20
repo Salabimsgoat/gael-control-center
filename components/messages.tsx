@@ -3,12 +3,95 @@ import { useRef, useState } from "react";
 import { ArrowUpRight, Bot, Hash, Image, Plus, Send, Trash2 } from "lucide-react";
 import { Badge, Button, Card, Input, Select } from "./ui/primitives";
 import { api, Pager, stamp, State, useData, type Paged, type Server } from "./data";
+import { Avatar } from "./shell";
 
 type Channel = { id: string; name: string; embed: boolean };
 type Publication = { actor_id: string; actor_name: string; channel_id: string; channel_name: string; message_id: string | null; state: string; at: number };
 type Embed = { title: string; description: string; color: string; image: string; footer: string; fields: { name: string; value: string; inline: boolean }[] };
 const initialEmbed: Embed = { title: "", description: "", color: "#a78bfa", image: "", footer: "", fields: [] };
 const statuses: Record<string, string> = { sent: "Enviada", failed: "Recusada", unknown: "Entrega incerta", pending: "Pendente" };
+
+
+type ChatRow = {
+  id: string; at: number;
+  author: { name: string; avatar: string | null; bot: boolean };
+  content: string;
+  embeds: { title: string | null; description: string | null; color: string | null;
+    fields: { name: string; value: string }[]; footer: string | null;
+    image: string | null; thumbnail: string | null }[];
+  attachments: { name: string; url: string; size: number }[];
+};
+type ChatData = { channel: { id: string; name: string }; rows: ChatRow[]; nextBefore: string | null };
+
+// Painel de leitura do chat: mensagens novas (atualiza sozinho a
+// cada 15s) e antigas (botão carrega as anteriores), de membros e
+// do bot, no canal escolhido.
+function ChannelViewer({ guildId, channels }: { guildId: string; channels: Channel[] }) {
+  const [channelId, setChannelId] = useState("");
+  const [older, setOlder] = useState<ChatRow[]>([]);
+  const [before, setBefore] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const selected = channels.find(({ id }) => id === channelId) ?? channels[0];
+  const query = useData<ChatData>(selected
+    ? `channel-messages?guild=${guildId}&channel=${selected.id}` : null, 0, 15000);
+  const data = query.data;
+  const seen = new Set<string>();
+  const rows = [...older, ...(data?.rows ?? [])]
+    .filter((row) => seen.has(row.id) ? false : (seen.add(row.id), true))
+    .sort((a, b) => a.at - b.at);
+  const nextBefore = older.length ? before : data?.nextBefore;
+  async function loadOlder() {
+    if (!selected || !nextBefore) return;
+    setLoadingMore(true); setMoreError("");
+    try {
+      const page = await api<ChatData>(
+        `channel-messages?guild=${guildId}&channel=${selected.id}&before=${nextBefore}`);
+      setOlder([...page.rows, ...older]);
+      setBefore(page.nextBefore ?? "");
+    } catch (error) { setMoreError((error as Error).message); }
+    finally { setLoadingMore(false); }
+  }
+  return <Card>
+    <div className="card-head">
+      <div><h2>Visualizar chat</h2>
+        <p>Mensagens dos membros e do bot, novas e antigas. Atualiza sozinho.</p></div>
+      <Select aria-label="Canal" value={selected?.id || ""}
+        onChange={(event) => { setChannelId(event.target.value); setOlder([]); setBefore(""); }}>
+        {channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
+      </Select>
+    </div>
+    <State {...query} empty={data && !rows.length ? "Nenhuma mensagem neste canal ainda." : undefined} />
+    {nextBefore && <Button variant="outline" onClick={loadOlder} disabled={loadingMore}>
+      {loadingMore ? "Carregando…" : "Carregar mensagens mais antigas"}</Button>}
+    {moreError && <State error={moreError} />}
+    <div className="discord-logs">
+      {rows.map((row) => <article className="discord-log" key={row.id}>
+        <div className="person">
+          <Avatar image={row.author.avatar} name={row.author.name} size={34} />
+          <div><b>{row.author.name}</b>{row.author.bot && <Badge>APP</Badge>}
+            <small>{stamp(row.at)}</small></div>
+        </div>
+        {row.content && <p className="discord-log-content">{row.content}</p>}
+        {row.embeds.map((embed, index) => <div className="discord-embed" key={index}
+          style={embed.color ? { borderLeftColor: embed.color } : undefined}>
+          {embed.title && <b>{embed.title}</b>}
+          {embed.description && <p>{embed.description}</p>}
+          {embed.fields.map((field, fieldIndex) => <div key={fieldIndex}>
+            <b>{field.name}</b><p>{field.value}</p></div>)}
+          {embed.image && <img src={embed.image} alt="" loading="lazy" />}
+          {embed.thumbnail && <img src={embed.thumbnail} alt="" loading="lazy" />}
+          {embed.footer && <small>{embed.footer}</small>}
+        </div>)}
+        {row.attachments.map((file) => <div key={file.url}>
+          {/\.(png|jpe?g|gif|webp)$/i.test(file.name)
+            ? <img className="discord-log-image" src={file.url} alt={file.name} loading="lazy" />
+            : <a href={file.url} target="_blank" rel="noreferrer">📎 {file.name}</a>}
+        </div>)}
+      </article>)}
+    </div>
+  </Card>;
+}
 
 export function MessageCenter({ guild }: { guild: Server }) {
   const [page, setPage] = useState(1);
@@ -109,6 +192,7 @@ export function MessageCenter({ guild }: { guild: Server }) {
     </div>}
     {error && <div className="notice error" role="alert">{error}</div>}
     {sent && <div className="notice success" role="status">{sent}</div>}
+    {channels.length > 0 && <ChannelViewer guildId={guild.id} channels={channels} />}
     {query.data && <Card><div className="card-head"><h2>Histórico de publicações</h2></div>
       {!query.data.rows.length ? <State empty="Nenhuma publicação nesses canais." /> : <div className="table-wrap"><table><thead><tr><th>Canal</th><th>Operador</th><th>Data e horário</th><th>Estado</th></tr></thead><tbody>
         {query.data.rows.map((row, index) => <tr key={index}><td>#{row.channel_name}</td><td>{row.actor_name}<small>{row.actor_id}</small></td><td className="nowrap">{stamp(row.at)}</td><td>
