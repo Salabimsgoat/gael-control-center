@@ -59,6 +59,7 @@ async function discordJson(url: string, init: RequestInit) {
 }
 
 export async function finishLogin(request: NextRequest) {
+  if (!oauthReady()) return redirect("/?error=config");
   if (!rate("oauth:callback", 120)) return redirect("/?error=rate");
   const state = request.nextUrl.searchParams.get("state");
   const code = request.nextUrl.searchParams.get("code");
@@ -76,13 +77,14 @@ export async function finishLogin(request: NextRequest) {
     !db().prepare("DELETE FROM oauth_states WHERE hash = ? AND expires > ?").run(hash(state), Date.now()).changes) {
     return failure("state", "Estado de autorização inválido ou expirado.");
   }
-  if (!code || code.length > 1024 || !oauthReady()) return failure("cancelado", "Autorização não concluída.");
+  if (!code || code.length > 1024) return failure("cancelado", "Autorização não concluída.");
   let actor: Operator;
   try {
     const token = z.object({ access_token: z.string().min(1) }).parse(await discordJson("https://discord.com/api/v10/oauth2/token", {
       method: "POST",
       body: new URLSearchParams({
-        client_id: process.env.DISCORD_CLIENT_ID!, client_secret: process.env.DISCORD_CLIENT_SECRET!,
+        client_id: process.env.DISCORD_CLIENT_ID!,
+        ...(process.env.DISCORD_CLIENT_SECRET ? { client_secret: process.env.DISCORD_CLIENT_SECRET } : {}),
         grant_type: "authorization_code", code, code_verifier: verifier, redirect_uri: redirectUri(),
       }),
     }));

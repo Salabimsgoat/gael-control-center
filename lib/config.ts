@@ -31,4 +31,4 @@ export function guildConfig() {
 }
 
 export const operatorIds = () => parseIds(process.env.AUTHORIZED_DISCORD_IDS);
-export const oauthReady = () => Boolean(isSnowflake(process.env.DISCORD_CLIENT_ID) && process.env.DISCORD_CLIENT_SECRET && operatorIds().length);
+export const oauthReady = () => Boolean(isSnowflake(process.env.DISCORD_CLIENT_ID) && operatorIds().length);
