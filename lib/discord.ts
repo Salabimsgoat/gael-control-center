@@ -1,5 +1,5 @@
 import { ChannelType, Client, GatewayIntentBits, Options, PermissionFlagsBits, Routes, type APIGuildMember, type Guild, type GuildMember } from "discord.js";
-import { guildConfig } from "./config";
+import { guildConfig, operatorIds } from "./config";
 import { log, type Operator } from "./db";
 import { HttpError } from "./http";
 
@@ -194,4 +194,66 @@ export async function discordLogs(actor: Operator, guildId: string | null, befor
     rows,
     nextBefore: rows.length === 50 ? rows[rows.length - 1].id : null,
   };
+}
+
+// Moderação pelo painel: o operador autorizado (mesmo fora do
+// servidor) manda o Gael castigar/expulsar/banir usando as
+// permissões do bot. Proteções: dono do servidor, operadores do
+// painel e o próprio bot nunca são alvo; hierarquia de cargos do
+// Discord continua valendo (cargo do Gael precisa estar acima).
+export async function moderateMember(
+  actor: Operator, guildId: string, userId: string,
+  action: string, reason: string, minutes: number,
+) {
+  const client = bootBot();
+  if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  const target = guildConfig().find((item) => item.id === guildId);
+  const guild = target ? client.guilds.cache.get(target.id) : undefined;
+  if (!guild?.available) throw new HttpError(403, "Servidor indisponível.");
+  if (!/^[1-9][0-9]{16,19}$/.test(userId)) throw new HttpError(422, "ID inválido.");
+  if (userId === guild.ownerId) throw new HttpError(403, "O dono do servidor não pode ser punido.");
+  if (operatorIds().includes(userId)) throw new HttpError(403, "Operador do painel não pode ser punido por aqui.");
+  if (userId === client.user?.id) throw new HttpError(403, "O Gael não pune a si mesmo.");
+  const member = await guild.members.fetch({ user: userId, force: true, cache: false })
+    .catch(() => null);
+  const cleanReason = (reason || "Moderação pelo painel Gael").slice(0, 200);
+  const auditReason = `${cleanReason} (por ${actor.name} via painel)`.slice(0, 512);
+  const notify = async (text: string) => {
+    if (member) await member.send(text).catch(() => {});
+  };
+  try {
+    if (action === "timeout") {
+      if (!member) throw new HttpError(404, "Membro não encontrado no servidor.");
+      const duration = Math.min(Math.max(minutes || 60, 1), 28 * 24 * 60) * 60_000;
+      await notify(`Você recebeu um castigo de ${Math.round(duration / 60000)} min no ${guild.name}. Motivo: ${cleanReason}`);
+      await member.timeout(duration, auditReason);
+    } else if (action === "untimeout") {
+      if (!member) throw new HttpError(404, "Membro não encontrado no servidor.");
+      await member.timeout(null, auditReason);
+    } else if (action === "kick") {
+      if (!member) throw new HttpError(404, "Membro não encontrado no servidor.");
+      await notify(`Você foi expulso do ${guild.name}. Motivo: ${cleanReason}`);
+      await member.kick(auditReason);
+    } else if (action === "ban") {
+      await notify(`Você foi banido do ${guild.name}. Motivo: ${cleanReason}`);
+      await guild.members.ban(userId, { reason: auditReason, deleteMessageSeconds: 0 });
+    } else if (action === "unban") {
+      await guild.members.unban(userId, auditReason);
+    } else {
+      throw new HttpError(422, "Ação desconhecida.");
+    }
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    const code = (error as { code?: number }).code;
+    if (code === 50013) {
+      throw new HttpError(403,
+        "O Gael não tem permissão/hierarquia para punir esse membro. "
+        + "Confira se o cargo dele está acima do cargo da pessoa e com "
+        + "Expulsar/Banir/Castigar membros.");
+    }
+    throw new HttpError(502, "O Discord recusou a ação de moderação.");
+  }
+  log("admin", `moderacao_${action}`,
+    `${action} em ${userId} no ${guild.name}: ${cleanReason}`, actor, guild.id);
+  return { ok: true, action, userId, guild: guild.name };
 }

@@ -227,6 +227,19 @@ function Members({ guild }: { guild: string }) {
   const [page, setPage] = useState(1);
   const result = useData<Paged<Member> & { roles: { id: string; name: string }[] }>("members?" + new URLSearchParams({ guild, q, kind, role, page: String(page) }));
   const [savedRoles, setSavedRoles] = useState<{ id: string; name: string }[]>([]);
+  const [notice, setNotice] = useState("");
+  async function moderate(item: Member, action: string, label: string) {
+    const reason = window.prompt(`Motivo para ${label} ${item.nickname || item.name}:`, "");
+    if (reason === null) return;
+    if (!window.confirm(`Confirmar: ${label} ${item.nickname || item.name}?`)) return;
+    try {
+      await api("moderate", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: guild, userId: item.id, action, reason, minutes: 60 }) });
+      setNotice(`✅ ${label}: ${item.nickname || item.name}`);
+    } catch (error) {
+      setNotice(`⚠️ ${(error as Error).message}`);
+    }
+  }
   const roles = result.data?.roles ?? savedRoles;
   return <Card>
     <form className="filters" onSubmit={(event) => { event.preventDefault(); setPage(1); setQ(search); }}>
@@ -235,10 +248,15 @@ function Members({ guild }: { guild: string }) {
       <label>Cargo<Select value={role} onChange={(event) => { setSavedRoles(roles); setRole(event.target.value); setPage(1); }}><option value="">Todos</option>{roles.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
       <Button type="submit" variant="outline">Pesquisar</Button>
     </form>
+    {notice && <p className="muted">{notice}</p>}
     <State {...result} empty={result.data?.total === 0 ? "Nenhum membro corresponde aos filtros." : undefined} />
-    {result.data && <>{result.data.rows.length > 0 && <div className="table-wrap"><table><thead><tr><th>Membro</th><th>ID Discord</th><th>Cargos</th></tr></thead><tbody>
+    {result.data && <>{result.data.rows.length > 0 && <div className="table-wrap"><table><thead><tr><th>Membro</th><th>ID Discord</th><th>Cargos</th><th>Moderação</th></tr></thead><tbody>
       {result.data.rows.map((item) => <tr key={item.id}><td><div className="person"><Avatar name={item.name} image={item.avatar} /><div>{item.nickname || item.name}{item.bot && <Badge className="ml-2">Bot</Badge>}<small>@{item.name}</small></div></div></td>
-        <td className="mono">{item.id}</td><td><div className="role-list">{item.roles.length ? item.roles.map((name, index) => <Badge key={index}>{name}</Badge>) : <span className="muted">—</span>}</div></td></tr>)}
+        <td className="mono">{item.id}</td><td><div className="role-list">{item.roles.length ? item.roles.map((name, index) => <Badge key={index}>{name}</Badge>) : <span className="muted">—</span>}</div></td><td><div className="role-list">
+          <Button variant="outline" onClick={() => moderate(item, "timeout", "castigar 1h")}>Castigar 1h</Button>
+          <Button variant="outline" onClick={() => moderate(item, "kick", "expulsar")}>Expulsar</Button>
+          <Button variant="outline" onClick={() => moderate(item, "ban", "banir")}>Banir</Button>
+        </div></td></tr>)}
     </tbody></table></div>}<Pager data={result.data} update={setPage} /></>}
   </Card>;
 }

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { botStatus, discordLogs, memberDirectory, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
+import { botStatus, discordLogs, memberDirectory, moderateMember, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { musicControl, musicState } from "@/lib/music";
 import { activityMusicControl, activityMusicState, activityToken } from "@/lib/activity";
 import { searchMusic } from "@/lib/search";
@@ -87,6 +87,14 @@ async function dispatch(request: NextRequest, { params }: Context) {
     return json(records(query, guildIds));
   }
 
+  if (post && target === "moderate") {
+    if (!rate("moderate:" + actor.id, 20)) throw new HttpError(429, "Muitas ações de moderação. Aguarde um minuto.");
+    const body = await readJson(request) as Record<string, unknown>;
+    return json(await moderateMember(actor,
+      String(body.guildId ?? ""), String(body.userId ?? ""),
+      String(body.action ?? ""), String(body.reason ?? ""),
+      Number(body.minutes ?? 60)));
+  }
   if (!post && target === "music") return json(await musicState());
   if (!post && target === "music-search") {
     return json(await searchMusic(query.get("q") ?? "",
