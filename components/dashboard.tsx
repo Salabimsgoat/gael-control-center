@@ -110,9 +110,11 @@ function DiscordLogs() {
   const [revision, setRevision] = useState(0);
   const params = new URLSearchParams();
   if (guild) params.set("guild", guild);
-  const query = useData<DiscordLogsData>("discord-logs?" + params, revision);
+  const query = useData<DiscordLogsData>("discord-logs?" + params, revision, 30000);
   const data = query.data;
-  const rows = [...(data?.rows ?? []), ...older];
+  const seen = new Set<string>();
+  const rows = [...(data?.rows ?? []), ...older].filter((row) =>
+    seen.has(row.id) ? false : (seen.add(row.id), true));
   const nextBefore = older.length ? before : data?.nextBefore;
   async function loadMore() {
     if (!data || !nextBefore) return;

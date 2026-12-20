@@ -133,8 +133,21 @@ export type DiscordLog = {
 
 // Visualização dos logs: lê as mensagens recentes do canal de log de
 // cada servidor (Ꝭĝatum: Aurora + Gael; Aegis: repasse recebido).
-export async function discordLogs(allowed: GuildAccess[], guildId: string | null, before: string | null) {
-  const access = guildId ? selectGuild(allowed, guildId) : allowed[0];
+export async function discordLogs(actor: Operator, guildId: string | null, before: string | null) {
+  // Logs não exigem Gerenciar servidor: basta ser operador autorizado
+  // do painel, membro do servidor e conseguir ver o canal de logs.
+  // (Antes exigia ManageGuild e o Aegis sumia para quem não é adm lá.)
+  const client = bootBot();
+  if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  const accesses = (await Promise.all(guildConfig().map(async (target) => {
+    const guild = client.guilds.cache.get(target.id);
+    if (!guild?.available) return null;
+    const member = await guild.members.fetch({ user: actor.id, force: true, cache: false }).catch(() => null);
+    return member ? { guild, member, target } : null;
+  }))).filter((entry) => entry !== null);
+  const access = guildId
+    ? accesses.find(({ guild }) => guild.id === guildId)
+    : accesses[0];
   if (!access) throw new HttpError(403, "Servidor indisponível ou sem autorização.");
   const { guild, member, target } = access;
   const channel = await guild.channels.fetch(target.logChannel, { force: true, cache: false }).catch(() => null);
@@ -149,7 +162,7 @@ export async function discordLogs(allowed: GuildAccess[], guildId: string | null
     throw new HttpError(403, "Sem permissão para ler o canal de logs deste servidor.");
   }
   const messages = await channel.messages.fetch({
-    limit: 50,
+    limit: 50, cache: false,
     ...(before && /^[1-9][0-9]{16,19}$/.test(before) ? { before } : {}),
   }).catch(() => null);
   if (!messages) throw new HttpError(502, "O Discord não liberou as mensagens do canal de logs.");
@@ -172,7 +185,7 @@ export async function discordLogs(allowed: GuildAccess[], guildId: string | null
   }));
   return {
     guild: { id: guild.id, name: guild.name },
-    guilds: allowed.map(({ guild: item }) => ({ id: item.id, name: item.name })),
+    guilds: accesses.map(({ guild: item }) => ({ id: item.id, name: item.name })),
     channel: { id: channel.id, name: "name" in channel ? channel.name : "logs" },
     rows,
     nextBefore: rows.length === 50 ? rows[rows.length - 1].id : null,

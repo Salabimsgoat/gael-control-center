@@ -71,7 +71,7 @@ async function dispatch(request: NextRequest, { params }: Context) {
   }
 
   if (!post && target === "discord-logs") {
-    return json(await discordLogs(allowed, query.get("guild"), query.get("before")));
+    return json(await discordLogs(actor, query.get("guild"), query.get("before")));
   }
   if (!post && target === "members") {
     const { guild } = selectGuild(allowed, query.get("guild"));
