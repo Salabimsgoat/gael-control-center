@@ -1,0 +1,127 @@
+"use client";
+import { useRef, useState } from "react";
+import { ArrowUpRight, Bot, Hash, Image, Plus, Send, Trash2 } from "lucide-react";
+import { Badge, Button, Card, Input, Select } from "./ui/primitives";
+import { api, Pager, stamp, State, useData, type Paged, type Server } from "./data";
+
+type Channel = { id: string; name: string; embed: boolean };
+type Publication = { actor_id: string; actor_name: string; channel_id: string; channel_name: string; message_id: string | null; state: string; at: number };
+type Embed = { title: string; description: string; color: string; image: string; footer: string; fields: { name: string; value: string; inline: boolean }[] };
+const initialEmbed: Embed = { title: "", description: "", color: "#a78bfa", image: "", footer: "", fields: [] };
+const statuses: Record<string, string> = { sent: "Enviada", failed: "Recusada", unknown: "Entrega incerta", pending: "Pendente" };
+
+export function MessageCenter({ guild }: { guild: Server }) {
+  const [page, setPage] = useState(1);
+  const [revision, refresh] = useState(0);
+  const [channelId, setChannel] = useState("");
+  const [content, setContent] = useState("");
+  const [embedEnabled, setEmbedEnabled] = useState(false);
+  const [embed, setEmbed] = useState(initialEmbed);
+  const [previewImage, setPreviewImage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [sent, setSent] = useState("");
+  const confirm = useRef<HTMLDialogElement>(null);
+  const inFlight = useRef(false);
+  const requestId = useRef("");
+  const query = useData<Paged<Publication> & { channels: Channel[] }>(`messages?guild=${guild.id}&page=${page}`, revision);
+  const channels = query.data?.channels ?? [];
+  const destination = channels.find(({ id }) => id === channelId) ?? (channels.length === 1 ? channels[0] : undefined);
+  const showEmbed = Boolean(embedEnabled && destination?.embed);
+
+  async function publish() {
+    if (!destination || inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError("");
+    setSent("");
+    try {
+      const result = await api<{ messageId: string }>("publish", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId: requestId.current, guildId: guild.id, channelId: destination.id, content, embed: showEmbed ? embed : null }) });
+      setSent("Mensagem publicada em #" + destination.name + ".");
+      setContent("");
+      setEmbed(initialEmbed);
+      setEmbedEnabled(false);
+      setPage(1);
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      confirm.current?.close();
+      refresh((value) => value + 1);
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function editField(index: number, patch: Partial<Embed["fields"][number]>) {
+    setEmbed({ ...embed, fields: embed.fields.map((field, position) => position === index ? { ...field, ...patch } : field) });
+  }
+  return <>
+    <State {...query} empty={query.data && !channels.length ? "Nenhum canal de publicação aprovado está disponível para esta conta." : undefined} />
+    {(channels.length > 0 || query.loading) && <div className="messages-grid">
+      <Card><div className="card-head"><h2>Nova publicação</h2><Badge>{guild.name}</Badge></div>
+        <form className="stack editor" onSubmit={(event) => {
+          event.preventDefault();
+          if (!destination) return;
+          requestId.current = window.crypto.randomUUID();
+          confirm.current?.showModal();
+        }}>
+          <label>Canal<Select required value={destination?.id || ""} onChange={(event) => { setChannel(event.target.value); setEmbedEnabled(false); }}>
+            <option value="">Escolha um canal</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
+          </Select></label>
+          <label>Mensagem<textarea className="field" rows={5} maxLength={2000} required={!showEmbed} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Digite sua mensagem" /></label>
+          <small className="muted counter">{content.length}/2000</small>
+          <label className="check"><input type="checkbox" checked={showEmbed} disabled={!destination?.embed} onChange={(event) => setEmbedEnabled(event.target.checked)} /> Incluir embed</label>
+          {showEmbed && <div className="embed-editor">
+            <label>Título<Input maxLength={256} value={embed.title} onChange={(event) => setEmbed({ ...embed, title: event.target.value })} /></label>
+            <label>Descrição<textarea className="field" rows={4} maxLength={4096} value={embed.description} onChange={(event) => setEmbed({ ...embed, description: event.target.value })} /></label>
+            <label>Cor<Input type="color" value={embed.color} onChange={(event) => setEmbed({ ...embed, color: event.target.value })} /></label>
+            <label>Imagem (URL HTTPS)<Input type="url" maxLength={2048} value={embed.image} onChange={(event) => setEmbed({ ...embed, image: event.target.value })} /></label>
+            <label>Rodapé<Input maxLength={2048} value={embed.footer} onChange={(event) => setEmbed({ ...embed, footer: event.target.value })} /></label>
+            {embed.fields.map((field, index) => <div className="embed-field" key={index}>
+              <label>Nome do campo<Input required maxLength={256} value={field.name} onChange={(event) => editField(index, { name: event.target.value })} /></label>
+              <label>Valor<textarea className="field" required maxLength={1024} value={field.value} onChange={(event) => editField(index, { value: event.target.value })} /></label>
+              <div className="stat-row"><label className="check"><input type="checkbox" checked={field.inline} onChange={(event) => editField(index, { inline: event.target.checked })} /> Em linha</label>
+                <Button type="button" variant="ghost" aria-label="Remover campo" onClick={() => setEmbed({ ...embed, fields: embed.fields.filter((_, position) => position !== index) })}><Trash2 size={16} /></Button></div>
+            </div>)}
+            <Button type="button" variant="outline" disabled={embed.fields.length >= 25} onClick={() => setEmbed({ ...embed, fields: [...embed.fields, { name: "", value: "", inline: false }] })}><Plus size={16} /> Adicionar campo</Button>
+          </div>}
+          <Button type="submit" disabled={busy || !destination || (!content.trim() && !showEmbed)}><Send size={16} /> Revisar envio</Button>
+        </form>
+      </Card>
+      <Card><div className="card-head"><h2>Pré-visualização</h2>{destination && <Badge><Hash size={14} /> {destination.name}</Badge>}</div>
+        <div className="preview">
+          <div className="preview-avatar"><Bot size={20} /></div>
+          <div className="preview-content"><div className="flex items-center gap-2"><b>Aegis</b><Badge>APP</Badge></div>
+            {content && <p>{content}</p>}
+            {!content && !showEmbed && <p className="muted">Sua mensagem aparece aqui.</p>}
+            {showEmbed && <div className="preview-embed" style={{ borderLeftColor: embed.color }}>
+              {embed.title && <b>{embed.title}</b>}{embed.description && <p>{embed.description}</p>}
+              <div className="preview-fields">{embed.fields.filter((field) => field.name || field.value).map((field, index) => <div key={index} className={field.inline ? "" : "full"}><b>{field.name}</b><p>{field.value}</p></div>)}</div>
+              {embed.image && (/^https:\/\//i.test(embed.image) && previewImage === embed.image
+                ? <img className="embed-image" src={previewImage} alt="Imagem do embed" referrerPolicy="no-referrer" onError={() => setPreviewImage("")} />
+                : <Button variant="outline" disabled={!/^https:\/\//i.test(embed.image)} onClick={() => setPreviewImage(embed.image)}><Image size={16} /> Carregar imagem</Button>)}
+              {embed.footer && <small>{embed.footer}</small>}
+            </div>}
+          </div>
+        </div>
+      </Card>
+    </div>}
+    {error && <div className="notice error" role="alert">{error}</div>}
+    {sent && <div className="notice success" role="status">{sent}</div>}
+    {query.data && <Card><div className="card-head"><h2>Histórico de publicações</h2></div>
+      {!query.data.rows.length ? <State empty="Nenhuma publicação nesses canais." /> : <div className="table-wrap"><table><thead><tr><th>Canal</th><th>Operador</th><th>Data e horário</th><th>Estado</th></tr></thead><tbody>
+        {query.data.rows.map((row, index) => <tr key={index}><td>#{row.channel_name}</td><td>{row.actor_name}<small>{row.actor_id}</small></td><td className="nowrap">{stamp(row.at)}</td><td>
+          <div className="flex items-center gap-2"><Badge className={row.state === "sent" ? "success" : ""}>{statuses[row.state]}</Badge>
+            {row.message_id && <a href={`https://discord.com/channels/${guild.id}/${row.channel_id}/${row.message_id}`} target="_blank" rel="noreferrer" aria-label="Abrir publicação no Discord"><ArrowUpRight size={16} /></a>}</div>
+        </td></tr>)}
+      </tbody></table></div>}
+      <Pager data={query.data} update={setPage} />
+    </Card>}
+    <dialog ref={confirm} className="confirm" aria-labelledby="confirm-title" onCancel={(event) => { if (busy) event.preventDefault(); }}>
+      <h2 id="confirm-title">Confirmar publicação</h2><p>O Aegis vai publicar em <b>#{destination?.name}</b>, no servidor <b>{guild.name}</b>.</p>
+      <div className="dialog-actions"><Button variant="outline" disabled={busy} onClick={() => confirm.current?.close()}>Voltar</Button>
+        <Button disabled={busy} onClick={publish}><Send size={16} />{busy ? "Publicando…" : "Publicar agora"}</Button></div>
+    </dialog>
+  </>;
+}
