@@ -438,6 +438,14 @@ export async function voiceMove(
     .catch(() => null);
   if (!member) throw new HttpError(404, "Membro não encontrado no servidor.");
   if (!member.voice.channelId) throw new HttpError(422, "Essa pessoa não está em call.");
+  // No Aegis, só salabim e mimas podem ser movidos pelo painel;
+  // o resto só se move no Ꝭĝatum.
+  const aegisId = process.env.AEGIS_GUILD_ID || "1581206904603156542";
+  if (guild.id === aegisId
+    && !["1524775374809202819", "1509917907822317702"].includes(userId)) {
+    throw new HttpError(403,
+      "No Aegis só dá para mover salabim e mimas pelo painel.");
+  }
   let destinationName = "desconectado";
   if (channelId) {
     const channel = guild.channels.cache.get(channelId);

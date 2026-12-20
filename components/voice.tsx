@@ -21,7 +21,11 @@ type VoiceData = {
 
 // Aba Call: quantas pessoas em cada canal de voz, mover quem está
 // em call para outro canal ou desconectar, pelo painel.
+const AEGIS_ID = "1581206904603156542";
+const MOVABLE_IN_AEGIS = ["1524775374809202819", "1509917907822317702"];
+
 export function VoicePanel({ guild }: { guild: string }) {
+  const isAegis = guild === AEGIS_ID;
   const [revision, refresh] = useState(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
@@ -49,7 +53,8 @@ export function VoicePanel({ guild }: { guild: string }) {
       <div><h2><Headphones size={18} /> Call agora</h2>
         <p>{data
           ? `${data.total} ${data.total === 1 ? "pessoa" : "pessoas"} em call no ${data.guild.name}. Atualiza sozinho.`
-          : "Quem está em cada canal de voz."}</p></div>
+          : "Quem está em cada canal de voz."}
+        {isAegis && " No Aegis, só salabim e mimas podem ser movidos pelo painel; o resto, só pelo Ꝭĝatum."}</p></div>
       <Button variant="outline" onClick={() => refresh((value) => value + 1)}>
         Atualizar</Button>
     </div>
@@ -75,7 +80,8 @@ export function VoicePanel({ guild }: { guild: string }) {
                 {member.camera ? " • 📷 câmera" : ""}</small>
             </span>
           </span>
-          <span className="role-list">
+          {(!isAegis || MOVABLE_IN_AEGIS.includes(member.id))
+          && <span className="role-list">
             <Select aria-label={`Mover ${member.name}`} value=""
               disabled={busy === member.id}
               onChange={(event) => {
@@ -92,7 +98,7 @@ export function VoicePanel({ guild }: { guild: string }) {
             <Button variant="outline" disabled={busy === member.id}
               onClick={() => move(member, null, "desconectado")}>
               Desconectar</Button>
-          </span>
+          </span>}
         </div>)}
       </div>)}
     </div>
