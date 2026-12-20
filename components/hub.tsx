@@ -18,6 +18,17 @@ type GuildMusic = {
   } | null;
 };
 
+// Capas do YouTube passam pelo proxy da Activity (mapeamento
+// /img/ytimg no portal); fora dela, URL normal.
+function thumb(url: string | null) {
+  if (!url) return null;
+  if (typeof window !== "undefined"
+    && window.location.hostname.endsWith("discordsays.com")) {
+    return url.replace("https://i.ytimg.com", "/img/ytimg");
+  }
+  return url;
+}
+
 function fmt(seconds: number) {
   if (!seconds) return "ao vivo";
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -153,7 +164,7 @@ export function GaelHubMusic() {
     <div className="hub-body">
       <section className="hub-now">
         {current?.thumbnail
-          ? <img src={current.thumbnail} alt="" className="hub-cover" />
+          ? <img src={thumb(current.thumbnail) ?? undefined} alt="" className="hub-cover" />
           : <div className="hub-cover hub-cover-empty"><Music2 size={64} /></div>}
         <h2>{current?.title ?? "Nada tocando"}</h2>
         <p className="muted">{current?.uploader ?? "Busque uma música para começar"}</p>
@@ -164,7 +175,7 @@ export function GaelHubMusic() {
         {state?.queue.length ? <ol className="hub-queue-list">
           {state.queue.map((track, index) => <li key={index}>
             {track.thumbnail
-              ? <img src={track.thumbnail} alt="" />
+              ? <img src={thumb(track.thumbnail) ?? undefined} alt="" />
               : <span className="hub-queue-empty"><Music2 size={16} /></span>}
             <div>
               <b>{track.title}</b>
@@ -180,7 +191,7 @@ export function GaelHubMusic() {
     </div>
     <footer className="hub-player">
       <div className="hub-player-track">
-        {current?.thumbnail && <img src={current.thumbnail} alt="" />}
+        {current?.thumbnail && <img src={thumb(current.thumbnail) ?? undefined} alt="" />}
         <div>
           <b>{current?.title ?? "Gael Hub Music"}</b>
           <small>{current?.uploader ?? guild?.name ?? ""}</small>
