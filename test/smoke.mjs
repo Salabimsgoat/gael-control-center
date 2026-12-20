@@ -38,6 +38,11 @@ try {
   assert.equal((await request("/painel")).status, 307);
   assert.equal((await request("/api/account")).status, 401);
   assert.equal((await request("/api/oauth/start", { method: "POST", headers: { Origin: "https://example.com" } })).status, 403);
+  // Navegadores que omitem o Origin num POST de formulário same-origin:
+  assert.equal((await request("/api/oauth/start", { method: "POST", headers: { "Sec-Fetch-Site": "same-origin" } })).status, 303);
+  assert.equal((await request("/api/oauth/start", { method: "POST", headers: { Origin: "null", "Sec-Fetch-Site": "same-origin" } })).status, 303);
+  assert.equal((await request("/api/oauth/start", { method: "POST", headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await request("/api/oauth/start", { method: "POST" })).status, 403);
   const denied = await login("denied");
   assert.equal(denied.result.headers.get("location"), origin + "/?error=negado");
   const accepted = await login("allowed");

@@ -6,7 +6,20 @@ export class HttpError extends Error {
 }
 
 export function originCheck(request: Request) {
-  if (request.headers.get("origin") !== appUrl().origin) throw new HttpError(403, "Origem da requisição inválida.");
+  const expected = appUrl();
+  const origin = request.headers.get("origin");
+  if (origin && origin !== "null") {
+    if (origin !== expected.origin) throw new HttpError(403, "Origem da requisição inválida.");
+    return;
+  }
+  // Alguns navegadores omitem o Origin (ou enviam "null") num POST de
+  // formulário da própria origem. Nesse caso, só aceita se o navegador
+  // declarar a requisição como same-origin e o host conferir com APP_URL;
+  // um formulário cross-site declara "cross-site" e continua bloqueado.
+  const fetchSite = request.headers.get("sec-fetch-site");
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+  if (fetchSite === "same-origin" && host === expected.host) return;
+  throw new HttpError(403, "Origem da requisição inválida.");
 }
 
 export const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
