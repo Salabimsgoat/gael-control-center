@@ -45,20 +45,22 @@ export function botStatus() {
   };
 }
 
-export type GuildAccess = { guild: Guild; member: GuildMember; target: ReturnType<typeof guildConfig>[number] };
+export type GuildAccess = { guild: Guild; member: GuildMember | null; target: ReturnType<typeof guildConfig>[number] };
 
 export async function operatorGuilds(actor: Operator) {
   const client = bootBot();
   if (!client?.isReady()) return [];
+  // Operador autorizado do painel (AUTHORIZED_DISCORD_IDS) enxerga os
+  // servidores configurados onde o BOT está, mesmo se ele saiu do
+  // servidor: quem tem a permissão lá é o Gael. (Yuri saiu do
+  // Ꝭĝatum em 2026-12-20 e o servidor sumiu do painel.)
+  void actor;
   const results = await Promise.all(guildConfig().map(async (target): Promise<GuildAccess | null> => {
     const guild = client.guilds.cache.get(target.id);
     if (!guild?.available) return null;
-    try {
-      const member = await guild.members.fetch({ user: actor.id, force: true, cache: false });
-      return member.permissions.has(PermissionFlagsBits.ManageGuild) ? { guild, member, target } : null;
-    } catch {
-      return null;
-    }
+    const member = await guild.members.fetch({ user: actor.id, force: true, cache: false })
+      .catch(() => null);
+    return { guild, member, target };
   }));
   return results.filter((entry) => entry !== null);
 }
@@ -77,11 +79,12 @@ export async function writableChannels({ guild, member, target }: GuildAccess) {
   return channels.flatMap((channel) => {
     if (!channel || channel.guildId !== guild.id || (channel.type !== ChannelType.GuildText && channel.type !== ChannelType.GuildAnnouncement)) return [];
     const required = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages];
-    const operatorPermissions = channel.permissionsFor(member);
+    const operatorPermissions = member ? channel.permissionsFor(member) : null;
     const botPermissions = channel.permissionsFor(bot);
-    // A conta do painel precisa conseguir publicar diretamente no mesmo canal.
-    if (!operatorPermissions.has(required) || !botPermissions.has(required)) return [];
-    return [{ channel, embed: operatorPermissions.has(PermissionFlagsBits.EmbedLinks) && botPermissions.has(PermissionFlagsBits.EmbedLinks) }];
+    if (!botPermissions.has(required)) return [];
+    if (operatorPermissions && !operatorPermissions.has(required)) return [];
+    return [{ channel, embed: botPermissions.has(PermissionFlagsBits.EmbedLinks)
+      && (operatorPermissions?.has(PermissionFlagsBits.EmbedLinks) ?? true) }];
   });
 }
 
@@ -139,11 +142,12 @@ export async function discordLogs(actor: Operator, guildId: string | null, befor
   // (Antes exigia ManageGuild e o Aegis sumia para quem não é adm lá.)
   const client = bootBot();
   if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  void actor;
   const accesses = (await Promise.all(guildConfig().map(async (target) => {
     const guild = client.guilds.cache.get(target.id);
     if (!guild?.available) return null;
     const member = await guild.members.fetch({ user: actor.id, force: true, cache: false }).catch(() => null);
-    return member ? { guild, member, target } : null;
+    return { guild, member, target };
   }))).filter((entry) => entry !== null);
   const access = guildId
     ? accesses.find(({ guild }) => guild.id === guildId)
@@ -158,7 +162,7 @@ export async function discordLogs(actor: Operator, guildId: string | null, befor
     ? await guild.members.fetch({ user: guild.client.user.id, force: true, cache: false }).catch(() => null)
     : null;
   const needed = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory];
-  if (!channel.permissionsFor(member)?.has(needed) || !bot || !channel.permissionsFor(bot)?.has(needed)) {
+  if ((member && !channel.permissionsFor(member)?.has(needed)) || !bot || !channel.permissionsFor(bot)?.has(needed)) {
     throw new HttpError(403, "Sem permissão para ler o canal de logs deste servidor.");
   }
   const messages = await channel.messages.fetch({
