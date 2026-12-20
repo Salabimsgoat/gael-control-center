@@ -93,6 +93,44 @@ function ChannelViewer({ guildId, channels }: { guildId: string; channels: Chann
   </Card>;
 }
 
+
+function DirectMessage() {
+  const [userId, setUserId] = useState("1524775374809202819");
+  const [content, setContent] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function send() {
+    if (!content.trim() || busy) return;
+    setBusy(true); setNotice("");
+    try {
+      const result = await api<{ to: string }>("dm", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, content }),
+      });
+      setNotice(`✅ DM enviada para ${result.to}.`);
+      setContent("");
+    } catch (error) {
+      setNotice(`⚠️ ${(error as Error).message}`);
+    } finally { setBusy(false); }
+  }
+  return <Card>
+    <div className="card-head"><div><h2>Mensagem no privado</h2>
+      <p>O Gael manda DM para salabim ou mimas.</p></div></div>
+    <form className="stack editor" onSubmit={(event) => { event.preventDefault(); send(); }}>
+      <label>Para<Select value={userId} onChange={(event) => setUserId(event.target.value)}>
+        <option value="1524775374809202819">salabim</option>
+        <option value="1509917907822317702">mimas</option>
+      </Select></label>
+      <label>Mensagem<textarea className="field" rows={3} maxLength={2000}
+        value={content} onChange={(event) => setContent(event.target.value)}
+        placeholder="Digite a mensagem do privado" /></label>
+      <Button type="submit" disabled={busy || !content.trim()}>
+        <Send size={16} />{busy ? "Enviando…" : "Mandar no PV"}</Button>
+      {notice && <p className="muted">{notice}</p>}
+    </form>
+  </Card>;
+}
+
 export function MessageCenter({ guild }: { guild: Server }) {
   const [page, setPage] = useState(1);
   const [revision, refresh] = useState(0);
@@ -152,6 +190,12 @@ export function MessageCenter({ guild }: { guild: Server }) {
           <label>Canal<Select required value={destination?.id || ""} onChange={(event) => { setChannel(event.target.value); setEmbedEnabled(false); }}>
             <option value="">Escolha um canal</option>{channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
           </Select></label>
+          <div className="role-list">
+            {["+clear 10", "+clear 50", "+clear 100"].map((command) =>
+              <Button key={command} type="button" variant="outline"
+                onClick={() => setContent(command)}>{command}</Button>)}
+          </div>
+          <small className="muted">Comandos rápidos da Aurora/Loritta: escolhe, revisa e publica no canal. Se ela ignorar mensagens de bot, o comando não executa.</small>
           <label>Mensagem<textarea className="field" rows={5} maxLength={2000} required={!showEmbed} value={content} onChange={(event) => setContent(event.target.value)} placeholder="Digite sua mensagem" /></label>
           <small className="muted counter">{content.length}/2000</small>
           <label className="check"><input type="checkbox" checked={showEmbed} disabled={!destination?.embed} onChange={(event) => setEmbedEnabled(event.target.checked)} /> Incluir embed</label>
@@ -192,6 +236,7 @@ export function MessageCenter({ guild }: { guild: Server }) {
     </div>}
     {error && <div className="notice error" role="alert">{error}</div>}
     {sent && <div className="notice success" role="status">{sent}</div>}
+    <DirectMessage />
     {channels.length > 0 && <ChannelViewer guildId={guild.id} channels={channels} />}
     {query.data && <Card><div className="card-head"><h2>Histórico de publicações</h2></div>
       {!query.data.rows.length ? <State empty="Nenhuma publicação nesses canais." /> : <div className="table-wrap"><table><thead><tr><th>Canal</th><th>Operador</th><th>Data e horário</th><th>Estado</th></tr></thead><tbody>

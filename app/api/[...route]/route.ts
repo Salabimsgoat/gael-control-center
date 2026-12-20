@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { botStatus, discordLogs, memberDirectory, channelMessages, moderateMember, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
+import { botStatus, discordLogs, memberDirectory, channelMessages, moderateMember, sendDirectMessage, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { musicControl, musicState } from "@/lib/music";
 import { activityMusicControl, activityMusicState, activityToken } from "@/lib/activity";
 import { searchMusic } from "@/lib/search";
@@ -102,6 +102,12 @@ async function dispatch(request: NextRequest, { params }: Context) {
   }
   if (post && target === "music") {
     return json(await musicControl(actor.id, await readJson(request)));
+  }
+  if (post && target === "dm") {
+    if (!rate("dm:" + actor.id, 20)) throw new HttpError(429, "Muitas DMs. Aguarde um minuto.");
+    const body = await readJson(request) as Record<string, unknown>;
+    return json(await sendDirectMessage(actor,
+      String(body.userId ?? ""), String(body.content ?? "")));
   }
   if (!post && target === "channel-messages") {
     return json(await channelMessages(query.get("guild") ?? "",

@@ -341,3 +341,31 @@ export async function channelMessages(
     nextBefore: rows.length === 50 ? rows[rows.length - 1].id : null,
   };
 }
+
+// DM pelo painel para os operadores (salabim e mimas): o Gael manda
+// a mensagem no privado da pessoa escolhida.
+const DM_RECIPIENTS: Record<string, string> = {
+  "1524775374809202819": "salabim",
+  "1509917907822317702": "mimas",
+};
+
+export async function sendDirectMessage(
+  actor: Operator, userId: string, content: string,
+) {
+  const client = bootBot();
+  if (!client?.isReady()) throw new HttpError(502, "Bot offline no momento.");
+  const name = DM_RECIPIENTS[userId];
+  if (!name) throw new HttpError(403, "DM só para salabim e mimas.");
+  const text = content.trim().slice(0, 2000);
+  if (!text) throw new HttpError(422, "Mensagem vazia.");
+  const user = await client.users.fetch(userId).catch(() => null);
+  if (!user) throw new HttpError(404, "Usuário não encontrado.");
+  try {
+    await user.send(text);
+  } catch {
+    throw new HttpError(502,
+      `Não consegui mandar DM para ${name} (privado fechado?).`);
+  }
+  log("admin", "dm_enviada", `DM para ${name} pelo painel.`, actor);
+  return { ok: true, to: name };
+}
