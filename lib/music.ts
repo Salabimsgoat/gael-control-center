@@ -72,9 +72,9 @@ export async function musicState() {
 export async function musicControl(actorId: string, body: unknown) {
   const input = body as {
     action?: string; guildId?: string; query?: string;
-    voiceChannelId?: string; volume?: number;
+    voiceChannelId?: string; volume?: number; index?: number;
   };
-  const actions = ["play", "skip", "pause", "resume", "stop", "volume"];
+  const actions = ["play", "skip", "pause", "resume", "stop", "volume", "remove", "loop"];
   if (!input.action || !actions.includes(input.action)) {
     throw new HttpError(400, "Ação de música inválida.");
   }
@@ -93,6 +93,7 @@ export async function musicControl(actorId: string, body: unknown) {
         query: input.query?.trim().slice(0, 300),
         voiceChannelId: input.voiceChannelId,
         volume: input.volume,
+        index: input.index,
         requestedBy: actorId,
       })}`,
     }),

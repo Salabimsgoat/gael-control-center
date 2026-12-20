@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { Music2, Pause, Play, Search, SkipForward, Square, Volume2 } from "lucide-react";
+import { ListMusic, Music2, Pause, Play, Repeat, Search, SkipForward, Square, Volume2, X } from "lucide-react";
 
 const CLIENT_ID = "1583845846871703666";
 
@@ -13,7 +13,7 @@ type GuildMusic = {
   id: string; name: string;
   voiceChannels: { id: string; name: string }[];
   state: {
-    voiceChannelId: string | null; paused: boolean; volume: number;
+    voiceChannelId: string | null; paused: boolean; loop?: boolean; volume: number;
     startedAt: number | null; current: Track | null; queue: Track[];
   } | null;
 };
@@ -140,59 +140,83 @@ export function GaelHubMusic() {
     <header className="hub-head">
       <span className="hub-logo"><Music2 size={22} /></span>
       <div><h1>Gael Hub Music</h1><small>{guild?.name ?? "Discord"}</small></div>
+      <div className="hub-search">
+        <input aria-label="Música ou link"
+          placeholder="Nome da música ou link do YouTube…"
+          value={search} onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") void play(); }} />
+        <button onClick={() => void play()}><Search size={16} /> Tocar</button>
+      </div>
     </header>
     {status && <p className="hub-status">{status}</p>}
-    <div className="hub-search">
-      <input aria-label="Música ou link"
-        placeholder="Nome da música ou link do YouTube…"
-        value={search} onChange={(e) => setSearch(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") void play(); }} />
-      <button onClick={() => void play()}><Search size={16} /> Tocar</button>
-    </div>
     {notice && <p className="hub-notice">{notice}</p>}
-    <section className="hub-card">
-      <p className="music-label">Tocando agora</p>
-      {current ? <>
-        <div className="music-now">
-          {current.thumbnail &&
-            <img src={current.thumbnail} alt="" className="music-thumb" />}
-          <div>
-            <h2>{current.title}</h2>
-            <p className="muted">{current.uploader}</p>
-            <p className="mono">{fmt(elapsed)} / {fmt(current.duration)}</p>
-          </div>
+    <div className="hub-body">
+      <section className="hub-now">
+        {current?.thumbnail
+          ? <img src={current.thumbnail} alt="" className="hub-cover" />
+          : <div className="hub-cover hub-cover-empty"><Music2 size={64} /></div>}
+        <h2>{current?.title ?? "Nada tocando"}</h2>
+        <p className="muted">{current?.uploader ?? "Busque uma música para começar"}</p>
+        {current && <p className="hub-requester">Pedido por <b>{current.requestedBy}</b></p>}
+      </section>
+      <section className="hub-queue">
+        <p className="music-label"><ListMusic size={14} /> Queue</p>
+        {state?.queue.length ? <ol className="hub-queue-list">
+          {state.queue.map((track, index) => <li key={index}>
+            {track.thumbnail
+              ? <img src={track.thumbnail} alt="" />
+              : <span className="hub-queue-empty"><Music2 size={16} /></span>}
+            <div>
+              <b>{track.title}</b>
+              <small>{track.uploader} · {fmt(track.duration)}</small>
+            </div>
+            <button aria-label={`Remover ${track.title}`}
+              onClick={() => void control("remove", { index })}>
+              <X size={15} />
+            </button>
+          </li>)}
+        </ol> : <p className="muted">Fila vazia. As próximas músicas aparecem aqui.</p>}
+      </section>
+    </div>
+    <footer className="hub-player">
+      <div className="hub-player-track">
+        {current?.thumbnail && <img src={current.thumbnail} alt="" />}
+        <div>
+          <b>{current?.title ?? "Gael Hub Music"}</b>
+          <small>{current?.uploader ?? guild?.name ?? ""}</small>
         </div>
-        <div className="music-progress">
-          <span style={{ width: `${progress}%` }} />
-        </div>
-        <div className="music-controls">
-          <button aria-label={state?.paused ? "Continuar" : "Pausar"}
+      </div>
+      <div className="hub-player-center">
+        <div className="hub-player-buttons">
+          <button aria-label="Parar" onClick={() => void control("stop")}>
+            <Square size={17} />
+          </button>
+          <button className="hub-play" aria-label={state?.paused ? "Continuar" : "Pausar"}
             onClick={() => void control(state?.paused ? "resume" : "pause")}>
-            {state?.paused ? <Play size={18} /> : <Pause size={18} />}
+            {state?.paused ? <Play size={22} /> : <Pause size={22} />}
           </button>
           <button aria-label="Pular" onClick={() => void control("skip")}>
-            <SkipForward size={18} />
+            <SkipForward size={19} />
           </button>
-          <button aria-label="Parar" onClick={() => void control("stop")}>
-            <Square size={18} />
+          <button aria-label="Repetir" className={state?.loop ? "hub-active" : ""}
+            onClick={() => void control("loop")}>
+            <Repeat size={17} />
           </button>
-          <label className="music-volume"><Volume2 size={16} />
-            <input type="range" min={0} max={150}
-              defaultValue={state?.volume ?? 80}
-              onMouseUp={(e) => void control("volume",
-                { volume: Number((e.target as HTMLInputElement).value) })} />
-          </label>
         </div>
-      </> : <p className="muted">Nada tocando. Busque uma música acima.</p>}
-    </section>
-    <section className="hub-card">
-      <p className="music-label">Fila</p>
-      {state?.queue.length ? <ol className="music-queue">
-        {state.queue.map((track, index) => <li key={index}>
-          <span>{track.title}</span>
-          <small className="mono">{fmt(track.duration)}</small>
-        </li>)}
-      </ol> : <p className="muted">Fila vazia.</p>}
-    </section>
+        <div className="hub-progress-row">
+          <small className="mono">{fmt(elapsed)}</small>
+          <div className="music-progress">
+            <span style={{ width: `${progress}%` }} />
+          </div>
+          <small className="mono">{fmt(current?.duration ?? 0)}</small>
+        </div>
+      </div>
+      <label className="music-volume"><Volume2 size={16} />
+        <input type="range" min={0} max={150}
+          defaultValue={state?.volume ?? 80}
+          onMouseUp={(e) => void control("volume",
+            { volume: Number((e.target as HTMLInputElement).value) })} />
+      </label>
+    </footer>
   </main>;
 }
