@@ -32,14 +32,21 @@ function ChannelViewer({ guildId, channels }: { guildId: string; channels: Chann
   const [before, setBefore] = useState("");
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState("");
+  const [tab, setTab] = useState<"recentes" | "passadas">("recentes");
   const selected = channels.find(({ id }) => id === channelId) ?? channels[0];
   const query = useData<ChatData>(selected
     ? `channel-messages?guild=${guildId}&channel=${selected.id}` : null, 0, 15000);
   const data = query.data;
   const seen = new Set<string>();
-  const rows = [...older, ...(data?.rows ?? [])]
-    .filter((row) => seen.has(row.id) ? false : (seen.add(row.id), true))
-    .sort((a, b) => a.at - b.at);
+  const allRows = [...older, ...(data?.rows ?? [])]
+    .filter((row) => seen.has(row.id) ? false : (seen.add(row.id), true));
+  // Recentes: mais novas primeiro. Passadas: só as antigas carregadas,
+  // também da mais nova para a mais velha.
+  const recentIds = new Set((data?.rows ?? []).map((row) => row.id));
+  const rows = (tab === "recentes"
+    ? allRows.filter((row) => recentIds.has(row.id))
+    : allRows.filter((row) => !recentIds.has(row.id)))
+    .sort((a, b) => b.at - a.at);
   const nextBefore = older.length ? before : data?.nextBefore;
   async function loadOlder() {
     if (!selected || !nextBefore) return;
@@ -61,8 +68,17 @@ function ChannelViewer({ guildId, channels }: { guildId: string; channels: Chann
         {channels.map((channel) => <option key={channel.id} value={channel.id}>#{channel.name}</option>)}
       </Select>
     </div>
-    <State {...query} empty={data && !rows.length ? "Nenhuma mensagem neste canal ainda." : undefined} />
-    {nextBefore && <Button variant="outline" onClick={loadOlder} disabled={loadingMore}>
+    <div className="role-list">
+      <Button variant={tab === "recentes" ? "default" : "outline"}
+        onClick={() => setTab("recentes")}>Mensagens recentes</Button>
+      <Button variant={tab === "passadas" ? "default" : "outline"}
+        onClick={() => setTab("passadas")}>Mensagens passadas</Button>
+    </div>
+    <State {...query} empty={data && !rows.length
+      ? (tab === "recentes" ? "Nenhuma mensagem neste canal ainda."
+        : "Nada carregado ainda: aperta o botão abaixo para buscar as antigas.")
+      : undefined} />
+    {tab === "passadas" && nextBefore && <Button variant="outline" onClick={loadOlder} disabled={loadingMore}>
       {loadingMore ? "Carregando…" : "Carregar mensagens mais antigas"}</Button>}
     {moreError && <State error={moreError} />}
     <div className="discord-logs">
