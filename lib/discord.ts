@@ -473,3 +473,50 @@ export async function voiceMove(
     actor, guild.id);
   return { ok: true, to: destinationName };
 }
+
+// Chamar salabim/mimas para uma call do Aegis: o Discord não permite
+// mover pessoa entre servidores, então o Gael cria um convite do
+// canal de voz e manda no PV da pessoa.
+export async function voiceInvite(
+  actor: Operator, guildId: string, userId: string, channelId: string,
+) {
+  const guild = configuredGuild(guildId);
+  const aegisId = process.env.AEGIS_GUILD_ID || "1581206904603156542";
+  if (guild.id !== aegisId) {
+    throw new HttpError(403, "Chamar para a call é só no Aegis.");
+  }
+  const names: Record<string, string> = {
+    "1524775374809202819": "salabim",
+    "1509917907822317702": "mimas",
+  };
+  const name = names[userId];
+  if (!name) throw new HttpError(403, "Só dá para chamar salabim e mimas.");
+  const channel = guild.channels.cache.get(channelId);
+  if (!channel || channel.guildId !== guild.id
+    || (channel.type !== ChannelType.GuildVoice
+      && channel.type !== ChannelType.GuildStageVoice)) {
+    throw new HttpError(422, "Canal de voz inválido.");
+  }
+  let invite;
+  try {
+    invite = await channel.createInvite({
+      maxAge: 3600, maxUses: 1, unique: true,
+      reason: `Convite de call por ${actor.name} via painel Gael`,
+    });
+  } catch {
+    throw new HttpError(403,
+      "O Gael não conseguiu criar convite desse canal. Confira a "
+      + "permissão Criar convite instantâneo no cargo dele.");
+  }
+  const user = await guild.client.users.fetch(userId).catch(() => null);
+  if (!user) throw new HttpError(404, "Usuário não encontrado.");
+  try {
+    await user.send(
+      `🎧 ${actor.name} te chamou para a call **${channel.name}** do Aegis: ${invite.url}`);
+  } catch {
+    throw new HttpError(502, `Não consegui mandar DM para ${name}.`);
+  }
+  log("admin", "call_chamar",
+    `${name} chamado para ${channel.name} no Aegis.`, actor, guild.id);
+  return { ok: true, to: name, channel: channel.name };
+}

@@ -32,6 +32,20 @@ export function VoicePanel({ guild }: { guild: string }) {
   const query = useData<VoiceData>(`voice?guild=${guild}`, revision, 10000);
   const data = query.data;
 
+  async function invite(userId: string, name: string, channel: VoiceChannel) {
+    if (busy) return;
+    setBusy(userId + channel.id); setNotice("");
+    try {
+      await api("voice-invite", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guildId: guild, userId, channelId: channel.id }),
+      });
+      setNotice(`✅ Convite da call ${channel.name} enviado no PV de ${name}.`);
+    } catch (error) {
+      setNotice(`⚠️ ${(error as Error).message}`);
+    } finally { setBusy(""); }
+  }
+
   async function move(member: VoiceMember, channelId: string | null, label: string) {
     if (busy) return;
     if (!channelId && !window.confirm(`Desconectar ${member.name} da call?`)) return;
@@ -68,6 +82,16 @@ export function VoicePanel({ guild }: { guild: string }) {
           <Badge>{channel.members.length}
             {channel.limit ? `/${channel.limit}` : ""}</Badge>
         </div>
+        {isAegis && <div className="role-list">
+          <Button variant="outline"
+            disabled={busy === "1524775374809202819" + channel.id}
+            onClick={() => invite("1524775374809202819", "salabim", channel)}>
+            🎧 Chamar salabim pra cá</Button>
+          <Button variant="outline"
+            disabled={busy === "1509917907822317702" + channel.id}
+            onClick={() => invite("1509917907822317702", "mimas", channel)}>
+            🎧 Chamar mimas pra cá</Button>
+        </div>}
         {channel.members.map((member) => <div className="stat-row" key={member.id}>
           <span className="person">
             <Avatar image={member.avatar} name={member.name} size={30} />
