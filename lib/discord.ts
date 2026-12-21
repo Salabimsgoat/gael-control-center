@@ -13,7 +13,11 @@ export function bootBot() {
   if (!shared.aegisBot) {
     const client = new Client({
       intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildMembers],
-      makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, GuildMemberManager: 0 }),
+      makeCache: Options.cacheWithLimits({ ...Options.DefaultMakeCacheSettings, GuildMemberManager: {
+        maxSize: 0,
+        keepOverLimit: (member: { id: string; client: { user?: { id: string } | null } }) =>
+          member.id === member.client.user?.id,
+      } }),
       rest: { timeout: 7000, retries: 0 },
     });
     client.on("clientReady", () => log("bot", "bot_online", "Aegis conectado ao gateway."));
@@ -522,27 +526,101 @@ export async function voiceInvite(
 }
 
 // Convite do servidor pelo painel: para o Yuri voltar ao Ꝭĝatum
-// mesmo fora dele. O Gael cria o link num canal de texto onde tem
-// permissão de criar convite.
+// mesmo fora dele. Não confiar em cache (o painel roda com cache de
+// membros zerado, então guild.members.me pode vir nulo e as
+// permissões calculadas saem erradas): buscar membro do bot,
+// cargos e canais via REST antes de decidir. Se o Gael for
+// administrador, criar o convite direto; cargo "msn" é só último
+// recurso. Erros reais do Discord (código + mensagem) vão no erro
+// retornado ao painel para diagnóstico.
+function discordErrorDetail(error: unknown): string {
+  const err = error as { code?: unknown; message?: unknown };
+  const code = err?.code !== undefined ? String(err.code) : "?";
+  const message = String(err?.message ?? error).slice(0, 200);
+  return `[${code}] ${message}`;
+}
+
 export async function serverInvite(actor: Operator, guildId: string) {
   const guild = configuredGuild(guildId);
-  const me = guild.members.me;
-  const channels = [...guild.channels.cache.values()]
-    .filter((channel): channel is import("discord.js").TextChannel =>
-      channel.type === ChannelType.GuildText
-      && Boolean(me && channel.permissionsFor(me)?.has([
+  const failures: string[] = [];
+  const botId = guild.client.user?.id;
+
+  const fetchMe = async () => {
+    if (!botId) return guild.members.me;
+    const fetched = await guild.members
+      .fetch({ user: botId, force: true, cache: false })
+      .catch((error) => {
+        failures.push(`buscar membro do bot: ${discordErrorDetail(error)}`);
+        return null;
+      });
+    return fetched ?? guild.members.me;
+  };
+  const fetchTextChannels = async () => {
+    const fetched = await guild.channels.fetch().catch((error) => {
+      failures.push(`buscar canais: ${discordErrorDetail(error)}`);
+      return null;
+    });
+    const byId = new Map<string, import("discord.js").TextChannel>();
+    const consider = (channel: unknown) => {
+      const item = channel as import("discord.js").TextChannel | null;
+      if (item && item.type === ChannelType.GuildText) byId.set(item.id, item);
+    };
+    fetched?.forEach(consider);
+    guild.channels.cache.forEach(consider);
+    consider(guild.systemChannel);
+    return [...byId.values()].sort((a, b) =>
+      (a.id === guild.systemChannelId ? -1 : 0)
+      - (b.id === guild.systemChannelId ? -1 : 0)
+      || a.position - b.position);
+  };
+
+  let me = await fetchMe();
+  await guild.roles.fetch().catch((error) => {
+    failures.push(`buscar cargos: ${discordErrorDetail(error)}`);
+  });
+  let channels = await fetchTextChannels();
+
+  const tryInvites = async (
+    member: typeof me,
+    candidates: import("discord.js").TextChannel[],
+  ) => {
+    const isAdmin = Boolean(
+      member?.permissions.has(PermissionFlagsBits.Administrator));
+    const permitted = candidates.filter((channel) => isAdmin || !member
+      || channel.permissionsFor(member)?.has([
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.CreateInstantInvite,
-      ])))
-    .sort((a, b) => a.position - b.position);
-  let channel = guild.systemChannel
-    && channels.some((item) => item.id === guild.systemChannel!.id)
-    ? guild.systemChannel : channels[0];
-  if (!channel && me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
-    // O Gael se dá a permissão: cria (ou reaproveita) o cargo "msn"
-    // com Criar convite instantâneo e coloca nele mesmo.
+      ]));
+    // Administrador (ou membro não resolvido): tenta todos os canais
+    // de texto. Sem admin: só os permitidos primeiro; se nenhum
+    // funcionar, tenta o resto mesmo assim antes de desistir, porque
+    // a permissão calculada pode estar defasada.
+    const ordered = [...permitted,
+      ...candidates.filter((channel) => !permitted.includes(channel))];
+    for (const channel of ordered) {
+      try {
+        const invite = await channel.createInvite({
+          maxAge: 7 * 24 * 3600, maxUses: 5, unique: true,
+          reason: `Convite gerado por ${actor.name} via painel Gael`,
+        });
+        return { invite, channel };
+      } catch (error) {
+        failures.push(
+          `convite em #${channel.name}: ${discordErrorDetail(error)}`);
+      }
+    }
+    return null;
+  };
+
+  let result = await tryInvites(me, channels);
+
+  if (!result && me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    // Último recurso: cargo "msn" com Criar convite instantâneo,
+    // colocado no próprio Gael, e nova tentativa com dados frescos.
     try {
-      let role = guild.roles.cache.find((item) => item.name === "msn");
+      const roles = await guild.roles.fetch();
+      let role = roles.find((item) => item.name === "msn")
+        ?? guild.roles.cache.find((item) => item.name === "msn");
       if (!role) {
         role = await guild.roles.create({
           name: "msn",
@@ -558,52 +636,45 @@ export async function serverInvite(actor: Operator, guildId: string) {
       if (!me.roles.cache.has(role.id)) {
         await me.roles.add(role, "Gael gerando convite pelo painel");
       }
-      const retry = [...guild.channels.cache.values()]
-        .filter((item): item is import("discord.js").TextChannel =>
-          item.type === ChannelType.GuildText
-          && Boolean(item.permissionsFor(me)?.has([
-            PermissionFlagsBits.ViewChannel,
-            PermissionFlagsBits.CreateInstantInvite,
-          ])))
-        .sort((a, b) => a.position - b.position);
-      channel = retry[0];
-      if (!channel && me.permissions.has(
+      me = await fetchMe();
+      channels = await fetchTextChannels();
+      result = await tryInvites(me, channels);
+      if (!result && me?.permissions.has(
         PermissionFlagsBits.ManageChannels)) {
-        // Algum canal bloqueia convite por sobrescrita: libera o
-        // cargo msn no primeiro canal de texto visível.
-        const visible = [...guild.channels.cache.values()]
-          .filter((item): item is import("discord.js").TextChannel =>
-            item.type === ChannelType.GuildText
-            && Boolean(item.permissionsFor(me)?.has(
-              PermissionFlagsBits.ViewChannel)))
-          .sort((a, b) => a.position - b.position)[0];
+        const visible = channels.find((channel) =>
+          channel.permissionsFor(me!)?.has(
+            PermissionFlagsBits.ViewChannel)) ?? channels[0];
         if (visible) {
           await visible.permissionOverwrites.edit(role, {
             CreateInstantInvite: true,
           }, { reason: "Liberar convite do Gael neste canal" });
-          channel = visible;
+          result = await tryInvites(me, [visible]);
         }
       }
-    } catch { /* cai no erro abaixo */ }
+    } catch (error) {
+      failures.push(`cargo msn: ${discordErrorDetail(error)}`);
+    }
   }
-  if (!channel) {
+
+  if (!result) {
+    const isAdmin = me?.permissions.has(
+      PermissionFlagsBits.Administrator);
+    const detail = failures.slice(-4).join(" | ") || "sem detalhe";
+    log("error", "convite_falhou",
+      `Convite do ${guild.name} falhou. ${detail}`, actor, guild.id);
     throw new HttpError(403,
-      "O Gael tentou criar o cargo msn com permissão de convite, "
-      + "mas o Discord recusou. Confira Gerenciar cargos e a "
-      + "hierarquia do cargo dele.");
-  }
-  let invite;
-  try {
-    invite = await channel.createInvite({
-      maxAge: 7 * 24 * 3600, maxUses: 5, unique: true,
-      reason: `Convite gerado por ${actor.name} via painel Gael`,
-    });
-  } catch {
-    throw new HttpError(403,
-      "O Discord recusou criar o convite. Confira a permissão "
-      + "Criar convite instantâneo do Gael.");
+      `Não consegui gerar o convite do ${guild.name}. `
+      + `Gael ${me ? "encontrado" : "não resolvido"} no servidor, `
+      + `administrador: ${isAdmin ? "sim" : "não"}, `
+      + `${channels.length} canal(is) de texto tentado(s). `
+      + `Erro do Discord: ${detail}`);
   }
   log("admin", "convite_servidor",
-    `Convite do ${guild.name} gerado pelo painel.`, actor, guild.id);
-  return { url: invite.url, guild: guild.name, channel: channel.name };
+    `Convite do ${guild.name} gerado pelo painel (#${result.channel.name}).`,
+    actor, guild.id);
+  return {
+    url: result.invite.url,
+    guild: guild.name,
+    channel: result.channel.name,
+  };
 }
