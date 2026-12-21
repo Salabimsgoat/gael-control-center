@@ -535,13 +535,62 @@ export async function serverInvite(actor: Operator, guildId: string) {
         PermissionFlagsBits.CreateInstantInvite,
       ])))
     .sort((a, b) => a.position - b.position);
-  const channel = guild.systemChannel
+  let channel = guild.systemChannel
     && channels.some((item) => item.id === guild.systemChannel!.id)
     ? guild.systemChannel : channels[0];
+  if (!channel && me?.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    // O Gael se dá a permissão: cria (ou reaproveita) o cargo "msn"
+    // com Criar convite instantâneo e coloca nele mesmo.
+    try {
+      let role = guild.roles.cache.find((item) => item.name === "msn");
+      if (!role) {
+        role = await guild.roles.create({
+          name: "msn",
+          permissions: [PermissionFlagsBits.CreateInstantInvite],
+          reason: "Cargo para o Gael gerar convite pelo painel",
+        });
+      } else if (!role.permissions.has(
+        PermissionFlagsBits.CreateInstantInvite)) {
+        await role.setPermissions(
+          role.permissions.add(PermissionFlagsBits.CreateInstantInvite),
+          "Permissão de convite para o Gael");
+      }
+      if (!me.roles.cache.has(role.id)) {
+        await me.roles.add(role, "Gael gerando convite pelo painel");
+      }
+      const retry = [...guild.channels.cache.values()]
+        .filter((item): item is import("discord.js").TextChannel =>
+          item.type === ChannelType.GuildText
+          && Boolean(item.permissionsFor(me)?.has([
+            PermissionFlagsBits.ViewChannel,
+            PermissionFlagsBits.CreateInstantInvite,
+          ])))
+        .sort((a, b) => a.position - b.position);
+      channel = retry[0];
+      if (!channel && me.permissions.has(
+        PermissionFlagsBits.ManageChannels)) {
+        // Algum canal bloqueia convite por sobrescrita: libera o
+        // cargo msn no primeiro canal de texto visível.
+        const visible = [...guild.channels.cache.values()]
+          .filter((item): item is import("discord.js").TextChannel =>
+            item.type === ChannelType.GuildText
+            && Boolean(item.permissionsFor(me)?.has(
+              PermissionFlagsBits.ViewChannel)))
+          .sort((a, b) => a.position - b.position)[0];
+        if (visible) {
+          await visible.permissionOverwrites.edit(role, {
+            CreateInstantInvite: true,
+          }, { reason: "Liberar convite do Gael neste canal" });
+          channel = visible;
+        }
+      }
+    } catch { /* cai no erro abaixo */ }
+  }
   if (!channel) {
     throw new HttpError(403,
-      "O Gael não tem permissão de criar convite em nenhum canal "
-      + "deste servidor. Confira Criar convite instantâneo no cargo dele.");
+      "O Gael tentou criar o cargo msn com permissão de convite, "
+      + "mas o Discord recusou. Confira Gerenciar cargos e a "
+      + "hierarquia do cargo dele.");
   }
   let invite;
   try {
