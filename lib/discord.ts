@@ -528,18 +528,16 @@ export async function serverInvite(actor: Operator, guildId: string) {
   const guild = configuredGuild(guildId);
   const me = guild.members.me;
   const channels = [...guild.channels.cache.values()]
-    .filter((channel) =>
-      (channel.type === ChannelType.GuildText
-        || channel.type === ChannelType.GuildAnnouncement)
-      && me && channel.permissionsFor(me)?.has([
+    .filter((channel): channel is import("discord.js").TextChannel =>
+      channel.type === ChannelType.GuildText
+      && Boolean(me && channel.permissionsFor(me)?.has([
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.CreateInstantInvite,
-      ]))
+      ])))
     .sort((a, b) => a.position - b.position);
-  const channel = (guild.systemChannel
+  const channel = guild.systemChannel
     && channels.some((item) => item.id === guild.systemChannel!.id)
-    ? guild.systemChannel : channels[0]) as
-    import("discord.js").TextChannel | undefined;
+    ? guild.systemChannel : channels[0];
   if (!channel) {
     throw new HttpError(403,
       "O Gael não tem permissão de criar convite em nenhum canal "

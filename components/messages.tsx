@@ -148,7 +148,7 @@ function DirectMessage() {
 }
 
 
-function ServerInvite({ guild }: { guild: Guild }) {
+function ServerInvite({ guild }: { guild: Server }) {
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
