@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { botStatus, discordLogs, memberDirectory, channelMessages, moderateMember, sendDirectMessage, voiceInvite, voiceMove, voiceState, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
+import { botStatus, discordLogs, memberDirectory, channelMessages, moderateMember, sendDirectMessage, serverInvite, voiceInvite, voiceMove, voiceState, operatorGuilds, selectGuild, writableChannels } from "@/lib/discord";
 import { musicControl, musicState } from "@/lib/music";
 import { activityMusicControl, activityMusicState, activityToken } from "@/lib/activity";
 import { searchMusic } from "@/lib/search";
@@ -118,6 +118,11 @@ async function dispatch(request: NextRequest, { params }: Context) {
     const body = await readJson(request) as Record<string, unknown>;
     return json(await voiceInvite(actor, String(body.guildId ?? ""),
       String(body.userId ?? ""), String(body.channelId ?? "")));
+  }
+  if (post && target === "server-invite") {
+    if (!rate("invite:" + actor.id, 10)) throw new HttpError(429, "Muitos convites. Aguarde um minuto.");
+    const body = await readJson(request) as Record<string, unknown>;
+    return json(await serverInvite(actor, String(body.guildId ?? "")));
   }
   if (post && target === "dm") {
     if (!rate("dm:" + actor.id, 20)) throw new HttpError(429, "Muitas DMs. Aguarde um minuto.");

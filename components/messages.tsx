@@ -147,6 +147,47 @@ function DirectMessage() {
   </Card>;
 }
 
+
+function ServerInvite({ guild }: { guild: Guild }) {
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  async function generate() {
+    if (busy) return;
+    setBusy(true); setNotice("");
+    try {
+      const result = await api<{ url: string; channel: string }>(
+        "server-invite", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ guildId: guild.id }),
+        });
+      setUrl(result.url);
+      setNotice(`Convite do canal #${result.channel}, vale 7 dias e 5 usos.`);
+    } catch (error) {
+      setNotice(`⚠️ ${(error as Error).message}`);
+    } finally { setBusy(false); }
+  }
+  return <Card>
+    <div className="card-head"><div><h2>Convite do servidor</h2>
+      <p>Gera um link para entrar no {guild.name}, mesmo estando fora dele.</p></div></div>
+    <div className="stack editor">
+      <Button onClick={generate} disabled={busy}>
+        {busy ? "Gerando…" : "Gerar link de convite"}</Button>
+      {url && <div className="role-list">
+        <input className="field" readOnly value={url}
+          onFocus={(event) => event.target.select()} />
+        <Button variant="outline" onClick={() => {
+          navigator.clipboard?.writeText(url).catch(() => {});
+          setNotice("✅ Link copiado.");
+        }}>Copiar</Button>
+        <a className="btn btn-outline" href={url} target="_blank" rel="noreferrer">
+          Abrir convite</a>
+      </div>}
+      {notice && <p className="muted">{notice}</p>}
+    </div>
+  </Card>;
+}
+
 export function MessageCenter({ guild }: { guild: Server }) {
   const [page, setPage] = useState(1);
   const [revision, refresh] = useState(0);
@@ -252,6 +293,7 @@ export function MessageCenter({ guild }: { guild: Server }) {
     </div>}
     {error && <div className="notice error" role="alert">{error}</div>}
     {sent && <div className="notice success" role="status">{sent}</div>}
+    <ServerInvite guild={guild} />
     <DirectMessage />
     {channels.length > 0 && <ChannelViewer guildId={guild.id} channels={channels} />}
     {query.data && <Card><div className="card-head"><h2>Histórico de publicações</h2></div>

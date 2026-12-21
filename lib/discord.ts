@@ -520,3 +520,42 @@ export async function voiceInvite(
     `${name} chamado para ${channel.name} no Aegis.`, actor, guild.id);
   return { ok: true, to: name, channel: channel.name };
 }
+
+// Convite do servidor pelo painel: para o Yuri voltar ao Ꝭĝatum
+// mesmo fora dele. O Gael cria o link num canal de texto onde tem
+// permissão de criar convite.
+export async function serverInvite(actor: Operator, guildId: string) {
+  const guild = configuredGuild(guildId);
+  const me = guild.members.me;
+  const channels = [...guild.channels.cache.values()]
+    .filter((channel) =>
+      (channel.type === ChannelType.GuildText
+        || channel.type === ChannelType.GuildAnnouncement)
+      && me && channel.permissionsFor(me)?.has([
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.CreateInstantInvite,
+      ]))
+    .sort((a, b) => a.position - b.position);
+  const channel = guild.systemChannel
+    && channels.some((item) => item.id === guild.systemChannel!.id)
+    ? guild.systemChannel : channels[0];
+  if (!channel) {
+    throw new HttpError(403,
+      "O Gael não tem permissão de criar convite em nenhum canal "
+      + "deste servidor. Confira Criar convite instantâneo no cargo dele.");
+  }
+  let invite;
+  try {
+    invite = await channel.createInvite({
+      maxAge: 7 * 24 * 3600, maxUses: 5, unique: true,
+      reason: `Convite gerado por ${actor.name} via painel Gael`,
+    });
+  } catch {
+    throw new HttpError(403,
+      "O Discord recusou criar o convite. Confira a permissão "
+      + "Criar convite instantâneo do Gael.");
+  }
+  log("admin", "convite_servidor",
+    `Convite do ${guild.name} gerado pelo painel.`, actor, guild.id);
+  return { url: invite.url, guild: guild.name, channel: channel.name };
+}
